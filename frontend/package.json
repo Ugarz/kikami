@@ -12,17 +12,22 @@
     "astro": "astro"
   },
   "dependencies": {
-    "astro": "^7.1.6"
+    "@libsql/client": "^0.17.4",
+    "astro": "^7.1.6",
+    "drizzle-orm": "1.0.0-rc.4"
   },
   "devDependencies": {
     "@eslint/css": "^1.4.0",
     "@eslint/js": "^10.0.1",
     "@eslint/json": "^2.0.1",
     "@typescript-eslint/parser": "^8.65.0",
+    "dotenv": "^17.4.2",
+    "drizzle-kit": "1.0.0-rc.4",
     "eslint": "^10.8.0",
     "eslint-plugin-astro": "^3.0.1",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "globals": "^17.8.0",
+    "tsx": "^4.23.5",
     "typescript-eslint": "^8.65.0"
   }
 }
