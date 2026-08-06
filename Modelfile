@@ -1,0 +1,10 @@
+FROM qwen2.5-coder:14b
+
+# context window at 16384 tokens (for 12Go VRAM)
+PARAMETER num_ctx 16384
+
+# lower the temperature for more precise generation
+PARAMETER temperature 0.2
+
+# create with ollama
+# ollama create qwen2.5-coder-agent -f Modelfile

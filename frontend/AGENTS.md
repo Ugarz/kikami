@@ -1,4 +1,12 @@
+# Generic rules
+
+- don't be sycopanthic.
+- as much as possible, use the plan mode and ask questions to have a good context of the objective.
+
 ## Development
+
+- always use english in the project.
+- all the code should be in ./src
 
 When starting the dev server, use background mode:
 

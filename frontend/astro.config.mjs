@@ -1,14 +1,28 @@
 // @ts-check
-import { defineConfig, envField } from 'astro/config';
+import { defineConfig, envField, logHandlers } from 'astro/config';
+
+import node from "@astrojs/node";
+
+import react from "@astrojs/react";
 
 // https://astro.build/config
 export default defineConfig({
-    site:"https://quiz.ugoarzur.fr",
-    trailingSlash: "always",
-    env: {
-        schema: {
-            DB_FILE_NAME: envField.string({ context: "server", access: "secret", default: "./kikami.db" }),
-        },
-        validateSecrets: true,
-    }
+  site:"https://quiz.ugoarzur.fr",
+
+  logger: logHandlers.compose(
+    logHandlers.console()
+  ),
+
+  env: {
+      schema: {
+          DB_FILE_NAME: envField.string({ context: "server", access: "secret", default: "./kikami.db" }),
+      },
+      validateSecrets: true,
+  },
+
+  adapter: node({
+    mode: "standalone"
+  }),
+
+  integrations: [react()]
 });

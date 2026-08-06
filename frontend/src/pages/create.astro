@@ -1,7 +1,10 @@
 ---
-import LobbyCreator from '../components/LobbyCreator.astro';
+import Layout from '../layouts/Layout.astro';
+import LobbyCreator from '../components/rooms/RoomCreator.astro';
 ---
-<main>
-    <p>Créer sa partie</p>
-    <LobbyCreator />
-</main>
+<Layout title="Créer une partie">
+    <main>
+        <h1>Créer sa partie</h1>
+        <LobbyCreator />
+    </main>
+</Layout>

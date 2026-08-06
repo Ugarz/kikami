@@ -1,1 +1,11 @@
-<p>Rejoindre une partie</p>
+---
+import Layout from '@layouts/Layout.astro';
+import Rooms from '@components/rooms/Rooms';
+---
+
+<Layout title="Rejoindre une partie">
+    <main>
+        <p>Rejoindre une partie</p>
+        <Rooms client:visible />
+    </main>
+</Layout>
