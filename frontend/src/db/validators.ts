@@ -1,5 +1,5 @@
 import {
-  LOBBY_CODE_LENGTH,
+  ROOM_CODE_LENGTH,
   ISRC_LENGTH,
   QUERY_HASH_MAX_LENGTH,
   NAME_MAX_LENGTH,
@@ -15,14 +15,14 @@ import {
 // ============================================
 
 /**
- * Valide un code de lobby : doit faire LOBBY_CODE_LENGTH caractères
+ * Valide un code de room : doit faire ROOM_CODE_LENGTH caractères
  * et contenir uniquement des caractères alphanumériques.
  */
-export function validateLobbyCode(code: string): { valid: boolean; error?: string } {
-  if (code.length !== LOBBY_CODE_LENGTH) {
+export function validateRoomCode(code: string): { valid: boolean; error?: string } {
+  if (code.length !== ROOM_CODE_LENGTH) {
     return {
       valid: false,
-      error: `Le code doit faire exactement ${LOBBY_CODE_LENGTH} caractères`,
+      error: `Le code doit faire exactement ${ROOM_CODE_LENGTH} caractères`,
     };
   }
   if (!/^[A-Z0-9]+$/i.test(code)) {
@@ -124,24 +124,24 @@ export function validateUrl(url: string | null): { valid: boolean; error?: strin
 // ============================================
 
 // ✅ Corriger l'import circulaire: importer les tables et extraire les types
-import { lobbies, categories, trackCache } from "./schema";
+import { rooms, categories, trackCache } from "./schema";
 
-type NewLobby = typeof lobbies.$inferInsert;
+type NewRoom = typeof rooms.$inferInsert;
 type NewCategory = typeof categories.$inferInsert;
 type NewTrackCache = typeof trackCache.$inferInsert;
 
 /**
- * Valide un nouvel objet Lobby avant insertion.
+ * Valide un nouvel objet Room avant insertion.
  */
-export function validateNewLobby(input: Omit<NewLobby, "id" | "createdAt">): {
+export function validateNewRoom(input: Omit<NewRoom, "id" | "createdAt">): {
   valid: boolean;
-  data: NewLobby;
+  data: NewRoom;
   errors: Record<string, string>;
 } {
   const errors: Record<string, string> = {};
 
   // Valider le code
-  const codeValidation = validateLobbyCode(input.code);
+  const codeValidation = validateRoomCode(input.code);
   if (!codeValidation.valid) {
     errors.code = codeValidation.error!;
   }
@@ -161,7 +161,7 @@ export function validateNewLobby(input: Omit<NewLobby, "id" | "createdAt">): {
   }
 
   if (Object.keys(errors).length > 0) {
-    return { valid: false, data: input as NewLobby, errors };
+    return { valid: false, data: input as NewRoom, errors };
   }
 
   return {
@@ -169,7 +169,7 @@ export function validateNewLobby(input: Omit<NewLobby, "id" | "createdAt">): {
     data: {
       ...input,
       maxPlayers: input.maxPlayers !== undefined ? validateMaxPlayers(input.maxPlayers) : 6,
-    } as NewLobby,
+    } as NewRoom,
     errors: {},
   };
 }

@@ -31,7 +31,7 @@ export async function initDatabase() {
       name TEXT NOT NULL,
       max_players INTEGER DEFAULT 6,
       is_async INTEGER DEFAULT 0,
-      status TEXT DEFAULT 'LOBBY' CHECK(status IN ('LOBBY', 'SUBMISSION', 'PLAYING', 'FINISHED')),
+      status TEXT DEFAULT 'CREATION' CHECK(status IN ('CREATION', 'SUBMISSION', 'PLAYING', 'FINISHED')),
       created_at INTEGER DEFAULT (strftime('%s', 'now'))
     );
   `);
@@ -39,9 +39,9 @@ export async function initDatabase() {
   await client.execute(`
     CREATE TABLE IF NOT EXISTS categories (
       id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-      lobby_id TEXT NOT NULL,
+      room_id TEXT NOT NULL,
       label TEXT NOT NULL,
-      FOREIGN KEY (lobby_id) REFERENCES lobbies(id) ON DELETE CASCADE
+      FOREIGN KEY (room_id) REFERENCES lobbies(id) ON DELETE CASCADE
     );
   `);
 

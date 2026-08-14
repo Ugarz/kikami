@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "b3568103-5823-4225-8c22-dfb778cb1130",
+  "id": "63ea80d4-d8db-4543-ae29-776224c73d14",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -11,7 +11,7 @@
       "entityType": "tables"
     },
     {
-      "name": "lobbies",
+      "name": "rooms",
       "entityType": "tables"
     },
     {
@@ -34,7 +34,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "lobby_id",
+      "name": "room_id",
       "entityType": "columns",
       "table": "categories"
     },
@@ -56,7 +56,7 @@
       "generated": null,
       "name": "id",
       "entityType": "columns",
-      "table": "lobbies"
+      "table": "rooms"
     },
     {
       "type": "text",
@@ -66,7 +66,7 @@
       "generated": null,
       "name": "code",
       "entityType": "columns",
-      "table": "lobbies"
+      "table": "rooms"
     },
     {
       "type": "text",
@@ -76,7 +76,7 @@
       "generated": null,
       "name": "name",
       "entityType": "columns",
-      "table": "lobbies"
+      "table": "rooms"
     },
     {
       "type": "integer",
@@ -86,7 +86,7 @@
       "generated": null,
       "name": "max_players",
       "entityType": "columns",
-      "table": "lobbies"
+      "table": "rooms"
     },
     {
       "type": "integer",
@@ -96,17 +96,17 @@
       "generated": null,
       "name": "is_async",
       "entityType": "columns",
-      "table": "lobbies"
+      "table": "rooms"
     },
     {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
-      "default": "'LOBBY'",
+      "default": "'CREATION'",
       "generated": null,
       "name": "status",
       "entityType": "columns",
-      "table": "lobbies"
+      "table": "rooms"
     },
     {
       "type": "integer",
@@ -116,7 +116,7 @@
       "generated": null,
       "name": "created_at",
       "entityType": "columns",
-      "table": "lobbies"
+      "table": "rooms"
     },
     {
       "type": "text",
@@ -210,16 +210,16 @@
     },
     {
       "columns": [
-        "lobby_id"
+        "room_id"
       ],
-      "tableTo": "lobbies",
+      "tableTo": "rooms",
       "columnsTo": [
         "id"
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
-      "name": "fk_categories_lobby_id_lobbies_id_fk",
+      "name": "fk_categories_room_id_rooms_id_fk",
       "entityType": "fks",
       "table": "categories"
     },
@@ -237,8 +237,8 @@
         "id"
       ],
       "nameExplicit": false,
-      "name": "lobbies_pk",
-      "table": "lobbies",
+      "name": "rooms_pk",
+      "table": "rooms",
       "entityType": "pks"
     },
     {
@@ -255,9 +255,9 @@
         "code"
       ],
       "nameExplicit": false,
-      "name": "lobbies_code_unique",
+      "name": "rooms_code_unique",
       "entityType": "uniques",
-      "table": "lobbies"
+      "table": "rooms"
     },
     {
       "columns": [
