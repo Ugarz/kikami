@@ -1,0 +1,12 @@
+---
+import GameLayout from '@layouts/GameLayout.astro';
+import RoomPage from '@components/rooms/RoomPage';
+
+const { id } = Astro.params;
+
+export const prerender = false;
+---
+
+<GameLayout>
+  <RoomPage roomId={id} client:visible />
+</GameLayout>

@@ -1,15 +1,22 @@
-import type { Room } from '../../types/room';
+import { db, rooms } from '../../db';
+import type { ApiRoom } from '../../types/room';
 
-export function GET() : Response {
-  // Creating a new room with the provided parameters
-  const rooms: Room[] = [
-    {
-      "id": 1,
-      "name": "first room",
-      "url": "/game/1",
-    }
-  ];
-  return new Response(
-    JSON.stringify(rooms),
-    );
+export const prerender = false;
+
+export async function GET(): Promise<Response> {
+  try {
+    const allRooms = await db.select().from(rooms);
+    const apiRooms: ApiRoom[] = allRooms.map((room) => ({
+      id: room.id,
+      code: room.code,
+      name: room.name,
+      maxPlayers: room.maxPlayers,
+      status: room.status,
+      url: `/game/${room.id}`,
+    }));
+    return new Response(JSON.stringify(apiRooms));
+  } catch (error) {
+    console.error('Error fetching rooms:', error);
+    return new Response(JSON.stringify([]), { status: 500 });
+  }
 }

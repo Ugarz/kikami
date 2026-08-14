@@ -44,6 +44,19 @@ export const trackCache = sqliteTable("track_cache", {
   ),
 });
 
+export const roomParticipants = sqliteTable("room_participants", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  roomId: text("room_id")
+    .notNull()
+    .references(() => rooms.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  userName: text("user_name").notNull(),
+  isHost: integer("is_host", { mode: "boolean" }).default(false),
+  joinedAt: integer("joined_at", { mode: "timestamp" }).default(
+    sql`(strftime('%s', 'now'))`
+  ),
+});
+
 // ============================================
 // 2. INDEXES (gérés via drizzle-kit ou migrations)
 // ============================================
@@ -55,11 +68,19 @@ export const trackCache = sqliteTable("track_cache", {
 // ============================================
 export const roomsRelations = relations(rooms, ({ many }) => ({
   categories: many(categories),
+  participants: many(roomParticipants),
 }));
 
 export const categoriesRelations = relations(categories, ({ one }) => ({
   room: one(rooms, {
     fields: [categories.roomId],
+    references: [rooms.id],
+  }),
+}));
+
+export const roomParticipantsRelations = relations(roomParticipants, ({ one }) => ({
+  room: one(rooms, {
+    fields: [roomParticipants.roomId],
     references: [rooms.id],
   }),
 }));
@@ -76,9 +97,13 @@ export type NewCategory = typeof categories.$inferInsert;
 export type TrackCache = typeof trackCache.$inferSelect;
 export type NewTrackCache = typeof trackCache.$inferInsert;
 
+export type RoomParticipant = typeof roomParticipants.$inferSelect;
+export type NewRoomParticipant = typeof roomParticipants.$inferInsert;
+
 // Export du schéma pour Drizzle ORM
 export const schema = {
   rooms,
   categories,
   trackCache,
+  roomParticipants,
 };

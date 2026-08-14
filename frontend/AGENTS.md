@@ -17,6 +17,19 @@ astro dev --background
 
 Manage the background server with `astro dev stop`, `astro dev status`, and `astro dev logs`.
 
+**When you are managing the database, always use the drizzle-kit library**.
+Update the [schema](./src/db/schema.ts) and then use one of the following commands:
+- `pnpm drizzle-kit push` to apply changes to the database (convinient for quick testing ne schema design).
+- `pnpm drizzle-kit generate` to generate migrations.
+- `pnpm drizzle-kit migrate` to apply the migrations.
+
+Read more on [drizzle orm documentation for sqlite](https://orm.drizzle.team/docs/get-started/sqlite-new)
+
+Read more on the [drizzle schema design](https://orm.drizzle.team/docs/sqlite/sql-schema-declaration)
+
+Read more on the [drizzle schema entity relations](https://orm.drizzle.team/docs/sqlite/relations-schema-declaration)
+
+
 ## Documentation
 
 Full documentation: https://docs.astro.build

@@ -1,8 +1,8 @@
-import type { Room } from "../../types/room";
+import type { ApiRoom } from "../../types/room";
 import { useEffect, useState } from "react";
 
 const Rooms = () => {
-    const [rooms, setRooms] = useState<Room[]>([]);
+    const [rooms, setRooms] = useState<ApiRoom[]>([]);
 
     useEffect(() => {
         const fetchRooms = async () => {
@@ -22,8 +22,8 @@ const Rooms = () => {
         <div>
             <h2>Rooms</h2>
             <ul>
-                {rooms.map((room: Room) => (
-                    <li key={room.id}>{room.name} - <a href={room.url} target="_blank" rel="noopener noreferrer">Visit</a></li>
+                {rooms.map((room: ApiRoom) => (
+                    <li key={room.id}>{room.name} (Code: {room.code}) - <a href={room.url} target="_blank" rel="noopener noreferrer">Rejoindre</a></li>
                 ))}
             </ul>
         </div>
