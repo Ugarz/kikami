@@ -18,6 +18,9 @@
       ],
       "@types/*": [
         "./src/types/*"
+      ],
+      "@styles/*": [
+        "./src/styles/*"
       ]
     },
     "jsx": "react-jsx",

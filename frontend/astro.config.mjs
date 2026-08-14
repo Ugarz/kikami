@@ -15,7 +15,7 @@ export default defineConfig({
 
   env: {
       schema: {
-          DB_FILE_NAME: envField.string({ context: "server", access: "secret", default: "./kikami.db" }),
+          DB_FILE_NAME: envField.string({ context: "server", access: "secret", default: "file:./kikami.sqlite" }),
       },
       validateSecrets: true,
   },

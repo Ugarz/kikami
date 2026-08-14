@@ -1,5 +1,6 @@
 # Generic rules
-
+- when you answer to a question use professional language and concise answer.
+- try to use the least tokens possible.
 - don't be sycopanthic.
 - as much as possible, use the plan mode and ask questions to have a good context of the objective.
 

@@ -1,4 +1,3 @@
-import { DB_FILE_NAME } from 'astro:env/server';
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
@@ -6,6 +5,6 @@ export default defineConfig({
   schema: './src/db/schema.ts',
   dialect: 'sqlite',
   dbCredentials: {
-    url: DB_FILE_NAME,
-  },
+    url: process.env.DB_FILE_NAME!,
+  }
 });
