@@ -25,12 +25,14 @@ import { Input } from '@components/components/ui/input';
 import { Label } from '@components/components/ui/label';
 import { Skeleton } from '@components/components/ui/skeleton';
 import { getRoomApiMessage } from './roomApiMessages';
+import { displayCategoryLabel } from '../../utils/categories';
 
 interface Room {
   id: string;
   code: string;
   name: string;
   maxPlayers: number | null;
+  timeLimit: number;
   isAsync: boolean | null;
   status: string | null;
   createdAt: string;
@@ -48,6 +50,7 @@ interface Participant {
 interface RoomData {
   room: Room;
   participants: Participant[];
+  categories: { id: string; label: string }[];
 }
 
 const roomStatusLabels: Record<string, string> = {
@@ -322,7 +325,7 @@ export default function RoomManager({ roomId }: { roomId: string }) {
     );
   }
 
-  const { room, participants } = roomData;
+  const { room, participants, categories } = roomData;
   const playerLimit = room.maxPlayers ?? '∞';
 
   return (
@@ -365,6 +368,24 @@ export default function RoomManager({ roomId }: { roomId: string }) {
               {shareUrl || `/game/${roomId}`}
             </p>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Catégories</CardTitle>
+          <CardDescription>Durée d’une manche : {room.timeLimit} secondes</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {categories.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Aucune catégorie n’a été configurée pour ce salon.</p>
+          ) : (
+            <ul className="flex flex-wrap gap-2">
+              {categories.map((category) => (
+                <li key={category.id}><Badge variant="secondary">{displayCategoryLabel(category.label)}</Badge></li>
+              ))}
+            </ul>
+          )}
         </CardContent>
       </Card>
 

@@ -1,70 +1,110 @@
 import type { APIContext } from 'astro';
-import { db, rooms } from '../../db';
-import { validateNewRoom } from '../../db/validators';
-import { ROOM_CODE_LENGTH } from '../../db/types';
 import { eq } from 'drizzle-orm';
+import { categories, customCategories, db, roomParticipants, rooms } from '../../db';
+import { PLAYER_MAX, PLAYER_MIN, ROOM_CODE_LENGTH } from '../../db/types';
+import { validateName, validateNewRoom } from '../../db/validators';
+import { categoryKey, DEFAULT_CATEGORIES, normalizeCategories } from '../../utils/categories';
+import { getClientIdCookie, getOrCreateClientId } from '../../utils/clientId';
 
 export const prerender = false;
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  let code = '';
-  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return code;
+  return Array.from({ length: ROOM_CODE_LENGTH }, () =>
+    chars.charAt(Math.floor(Math.random() * chars.length))
+  ).join('');
 }
 
 export async function POST({ request }: APIContext): Promise<Response> {
+  let body: unknown;
   try {
-    const body = await request.json();
-    const name = body.name as string;
-    const maxPlayers = Number(body.maxPlayers);
-    // const timeLimit = Number(body.timeLimit);
-
-    if (!name) {
-      return new Response(
-        JSON.stringify({ error: 'Room name is required' }),
-        { status: 400 }
-      );
+    body = await request.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return Response.json({ error: 'Invalid request body' }, { status: 400 });
     }
+    throw error;
+  }
 
-    // Générer un code unique
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return Response.json({ error: 'Invalid request body' }, { status: 400 });
+  }
+  const input = body as Record<string, unknown>;
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  const userName = typeof input.userName === 'string' ? input.userName.trim().toLowerCase() : '';
+  const maxPlayers = input.maxPlayers;
+  const timeLimit = input.timeLimit;
+  const selectedCategories = normalizeCategories(input.categories);
+
+  if (!validateName(name).valid || !validateName(userName).valid) {
+    return Response.json({ error: 'Room name and host nickname are required (maximum 100 characters)' }, { status: 400 });
+  }
+  if (typeof maxPlayers !== 'number' || !Number.isInteger(maxPlayers) || maxPlayers < PLAYER_MIN || maxPlayers > PLAYER_MAX) {
+    return Response.json({ error: `Number of players must be between ${PLAYER_MIN} and ${PLAYER_MAX}` }, { status: 400 });
+  }
+  if (typeof timeLimit !== 'number' || !Number.isInteger(timeLimit) || timeLimit < 10 || timeLimit > 300) {
+    return Response.json({ error: 'Round duration must be between 10 and 300 seconds' }, { status: 400 });
+  }
+  if (!selectedCategories) {
+    return Response.json({ error: 'Select at least one valid category (maximum 50 characters each)' }, { status: 400 });
+  }
+
+  try {
     let code: string;
     let existingRoom;
     do {
       code = generateRoomCode();
-      const result = await db.select().from(rooms).where(eq(rooms.code, code));
-      existingRoom = result[0];
+      [existingRoom] = await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.code, code));
     } while (existingRoom);
 
-    // Valider
-    const validation = validateNewRoom({ code, name, maxPlayers });
+    const validation = validateNewRoom({ code, name, maxPlayers, timeLimit });
     if (!validation.valid) {
-      return new Response(
-        JSON.stringify({ error: validation.errors }),
-        { status: 400 }
-      );
+      return Response.json({ error: Object.values(validation.errors) }, { status: 400 });
     }
 
-    // Insérer
-    const [newRoom] = await db
-      .insert(rooms)
-      .values(validation.data)
-      .returning();
+    const [clientId, needsSetCookie] = getOrCreateClientId(request);
+    const defaults = new Map(DEFAULT_CATEGORIES.map((label) => [categoryKey(label), label]));
+    const result = await db.transaction(async (tx) => {
+      const [room] = await tx.insert(rooms).values(validation.data).returning();
+      const labels: string[] = [];
+      for (const label of selectedCategories) {
+        const key = categoryKey(label);
+        const defaultLabel = defaults.get(key);
+        if (defaultLabel) {
+          labels.push(defaultLabel);
+        } else {
+          await tx.insert(customCategories).values({ key, label }).onConflictDoNothing();
+          const [saved] = await tx.select().from(customCategories).where(eq(customCategories.key, key));
+          if (!saved) throw new Error('Failed to save category');
+          labels.push(saved.label);
+        }
+      }
+      for (const label of labels) {
+        await tx.insert(categories).values({ roomId: room.id, label });
+      }
+      const [participant] = await tx.insert(roomParticipants).values({
+        roomId: room.id,
+        clientId,
+        userId: crypto.randomUUID(),
+        userName,
+        isHost: true,
+      }).returning();
+      return { room, participant };
+    });
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        room: { ...newRoom, url: `/game/${newRoom.id}` },
-      }),
-      { status: 201 }
-    );
+    return Response.json({
+      success: true,
+      room: { ...result.room, url: `/game/${result.room.id}` },
+      participantId: result.participant.id,
+      userName: result.participant.userName,
+      clientId,
+      isHost: true,
+    }, {
+      status: 201,
+      headers: needsSetCookie ? { 'Set-Cookie': getClientIdCookie(clientId) } : undefined,
+    });
   } catch (error) {
     console.error('Error creating room:', error);
-    return new Response(
-      JSON.stringify({ error: 'Failed to create room' }),
-      { status: 500 }
-    );
+    return Response.json({ error: 'Failed to create room' }, { status: 500 });
   }
 }

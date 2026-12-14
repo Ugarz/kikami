@@ -97,7 +97,7 @@ export default function RoomJoiner() {
       setIsHost(data.isHost);
       
       // Stocker les informations dans sessionStorage
-      sessionStorage.setItem(`room_${data.room.id}_userName`, userName);
+      sessionStorage.setItem(`room_${data.room.id}_userName`, data.userName);
       sessionStorage.setItem(`room_${data.room.id}_isHost`, data.isHost ? 'true' : 'false');
       sessionStorage.setItem(`room_${data.room.id}_participantId`, data.participantId || '');
       sessionStorage.setItem(`room_${data.room.id}_clientId`, data.clientId || '');

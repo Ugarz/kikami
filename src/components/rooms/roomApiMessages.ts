@@ -1,4 +1,11 @@
+import { PLAYER_MAX, PLAYER_MIN } from '../../db/types';
+
 const roomApiMessages: Record<string, string> = {
+  'Invalid request body': 'La requête est invalide.',
+  'Room name and host nickname are required (maximum 100 characters)': 'Le nom du salon et le pseudo sont obligatoires (100 caractères maximum).',
+  [`Number of players must be between ${PLAYER_MIN} and ${PLAYER_MAX}`]: `Le nombre de joueurs doit être compris entre ${PLAYER_MIN} et ${PLAYER_MAX}.`,
+  'Round duration must be between 10 and 300 seconds': 'La durée d’une manche doit être comprise entre 10 et 300 secondes.',
+  'Select at least one valid category (maximum 50 characters each)': 'Sélectionnez au moins une catégorie valide (50 caractères maximum par catégorie).',
   'Room name is required': 'Le nom du salon est obligatoire.',
   'Room code and username are required': 'Le code du salon et le pseudo sont obligatoires.',
   'Room not found': 'Ce salon est introuvable.',
@@ -13,12 +20,15 @@ const roomApiMessages: Record<string, string> = {
   'Failed to delete room': 'Impossible de supprimer le salon pour le moment.',
   'Failed to update room': 'Impossible de modifier le salon pour le moment.',
   'Failed to remove participant': 'Impossible de retirer ce participant pour le moment.',
+  'Participant not found': 'Ce participant est introuvable.',
   'Cannot remove the host from the room': "L'hôte ne peut pas être retiré du salon.",
 };
 
 export function getRoomApiMessage(error: unknown, fallback: string): string {
   if (Array.isArray(error)) {
-    const messages = error.filter((item): item is string => typeof item === 'string');
+    const messages = error
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => roomApiMessages[item] ?? item);
     return messages.length > 0 ? messages.join(' ') : fallback;
   }
 

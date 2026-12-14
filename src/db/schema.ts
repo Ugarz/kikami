@@ -16,6 +16,7 @@ export const rooms = sqliteTable("rooms", {
   code: text("code").notNull().unique(),
   name: text("name").notNull(),
   maxPlayers: integer("max_players").default(6),
+  timeLimit: integer("time_limit").notNull().default(60),
   isAsync: integer("is_async", { mode: "boolean" }).default(false),
   status: text("status").$type<RoomStatus>().default("CREATION"),
   createdAt: integer("created_at", { mode: "timestamp" }).default(
@@ -28,6 +29,11 @@ export const categories = sqliteTable("categories", {
   roomId: text("room_id")
     .notNull()
     .references(() => rooms.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+});
+
+export const customCategories = sqliteTable("custom_categories", {
+  key: text("key").primaryKey(),
   label: text("label").notNull(),
 });
 
@@ -109,6 +115,7 @@ export type NewRoomParticipant = typeof roomParticipants.$inferInsert;
 export const schema = {
   rooms,
   categories,
+  customCategories,
   trackCache,
   roomParticipants,
 };

@@ -156,6 +156,7 @@ export async function POST({ request }: APIContext): Promise<Response> {
         participantCount: participants.length + 1,
         isHost: participants.length === 0,
         participantId: newParticipant[0].id,
+        userName: newParticipant[0].userName,
         clientId,
       }),
       {

@@ -37,3 +37,13 @@ Run these commands from the project root:
 | `pnpm dev` | Start the Astro development server |
 | `pnpm build` | Build the application |
 | `pnpm preview` | Preview the production build |
+
+Room creation requires a database with the current Drizzle schema. For a new
+database, configure `DB_FILE_NAME` and run `pnpm drizzle-kit migrate` before
+starting the application. Older databases with a different migration history or
+an existing `room_participants` table require a separate compatibility
+migration; do not force `drizzle-kit push`, which can delete participant data.
+
+The host selects at least one category when creating a room. Custom categories
+are shared across rooms, while each room keeps its own selection. The round
+duration is stored, but a game timer is not implemented yet.

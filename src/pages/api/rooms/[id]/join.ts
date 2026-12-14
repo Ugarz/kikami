@@ -156,6 +156,7 @@ export async function POST({ params, request }: APIContext): Promise<Response> {
         room: { ...room, url: `/game/${room.id}` },
         participantId: newParticipant[0].id,
         isHost: newParticipant[0].isHost,
+        userName: newParticipant[0].userName,
         clientId,
       }),
       {

@@ -25,6 +25,8 @@ export type CreateRoomData = {
   name: string;
   maxPlayers: number;
   timeLimit: number;
+  userName: string;
+  categories: string[];
 };
 
 // Type pour rejoindre une room (frontend)

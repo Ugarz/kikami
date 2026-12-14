@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowRight, CircleAlert, CircleCheck, LoaderCircle, Music2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowRight, CircleAlert, CircleCheck, LoaderCircle, Music2, Plus } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@components/components/ui/alert';
 import { Badge } from '@components/components/ui/badge';
@@ -15,17 +15,70 @@ import {
 import { Input } from '@components/components/ui/input';
 import { Label } from '@components/components/ui/label';
 import { getRoomApiMessage } from './roomApiMessages';
+import { categoryKey, displayCategoryLabel } from '../../utils/categories';
+import { LABEL_MAX_LENGTH, NAME_MAX_LENGTH } from '../../db/types';
 
 export default function RoomCreator() {
   const [name, setName] = useState('');
+  const [userName, setUserName] = useState('');
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [timeLimit, setTimeLimit] = useState(60);
+  const [catalog, setCatalog] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [customLabel, setCustomLabel] = useState('');
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ roomCode: string; roomUrl: string } | null>(null);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadCatalog = async () => {
+      setLoadingCatalog(true);
+      setCatalogError(null);
+      try {
+        const response = await fetch('/api/categories', { signal: controller.signal });
+        if (!response.ok) throw new Error('Impossible de charger les catégories.');
+        const data = await response.json();
+        if (!Array.isArray(data.categories) || !data.categories.every((item: unknown) => typeof item === 'string')) {
+          throw new Error('Le catalogue des catégories est invalide.');
+        }
+        setCatalog(data.categories);
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setCatalogError(err instanceof Error && !(err instanceof TypeError) && !(err instanceof SyntaxError)
+            ? err.message : 'Impossible de charger les catégories.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoadingCatalog(false);
+      }
+    };
+    void loadCatalog();
+    return () => controller.abort();
+  }, [catalogAttempt]);
+
+  const addCategory = () => {
+    const label = customLabel.trim();
+    if (!label || label.length > LABEL_MAX_LENGTH) {
+      setCategoryError(`Saisissez une catégorie de ${LABEL_MAX_LENGTH} caractères maximum.`);
+      return;
+    }
+    const existing = catalog.find((item) => categoryKey(item) === categoryKey(label)
+      || categoryKey(displayCategoryLabel(item)) === categoryKey(label));
+    const selectedLabel = existing ?? label;
+    if (!existing) setCatalog((items) => [...items, label]);
+    setSelected((items) => items.some((item) => categoryKey(item) === categoryKey(selectedLabel))
+      ? items : [...items, selectedLabel]);
+    setCustomLabel('');
+    setCategoryError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (selected.length === 0 || loadingCatalog || catalogError) return;
     setIsSubmitting(true);
     setError(null);
 
@@ -37,8 +90,10 @@ export default function RoomCreator() {
         },
         body: JSON.stringify({
           name,
+          userName,
           maxPlayers,
           timeLimit,
+          categories: selected,
         }),
       });
 
@@ -48,15 +103,18 @@ export default function RoomCreator() {
         throw new Error(getRoomApiMessage(data.error, 'Impossible de créer le salon.'));
       }
 
-      sessionStorage.setItem(`room_${data.room.id}_userName`, name);
+      sessionStorage.setItem(`room_${data.room.id}_userName`, data.userName);
       sessionStorage.setItem(`room_${data.room.id}_isHost`, 'true');
+      sessionStorage.setItem(`room_${data.room.id}_participantId`, data.participantId);
+      sessionStorage.setItem(`room_${data.room.id}_clientId`, data.clientId);
 
       setSuccess({
         roomCode: data.room.code,
         roomUrl: data.room.url,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Une erreur est survenue');
+      setError(err instanceof Error && !(err instanceof TypeError) && !(err instanceof SyntaxError)
+        ? err.message : 'Une erreur est survenue.');
     } finally {
       setIsSubmitting(false);
     }
@@ -121,6 +179,19 @@ export default function RoomCreator() {
               placeholder="Ex. Les mélomanes"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              maxLength={NAME_MAX_LENGTH}
+              required
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="host-name">Votre pseudo</Label>
+            <Input
+              id="host-name"
+              value={userName}
+              onChange={(e) => setUserName(e.target.value)}
+              maxLength={NAME_MAX_LENGTH}
+              autoComplete="nickname"
               required
             />
           </div>
@@ -152,7 +223,69 @@ export default function RoomCreator() {
             </div>
           </div>
 
-          <Button type="submit" disabled={isSubmitting} className="w-full sm:w-auto">
+          <fieldset className="space-y-3" disabled={loadingCatalog || Boolean(catalogError) || isSubmitting}>
+            <legend className="text-sm font-medium">Catégories</legend>
+            <p className="text-sm text-muted-foreground" id="category-help">
+              Choisissez au moins une catégorie. Vos catégories personnalisées seront accessibles à tous.
+            </p>
+            {loadingCatalog ? (
+              <p className="text-sm text-muted-foreground">Chargement des catégories…</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2" aria-describedby="category-help">
+                {catalog.map((label) => (
+                  <label key={categoryKey(label)} className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-1 accent-primary"
+                      checked={selected.includes(label)}
+                      onChange={(e) => setSelected((items) => e.target.checked
+                        ? [...items, label] : items.filter((item) => item !== label))}
+                    />
+                    <span>{displayCategoryLabel(label)}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {selected.length} {selected.length > 1 ? 'sélectionnées' : 'sélectionnée'}
+            </p>
+            <div className="space-y-2">
+              <Label htmlFor="custom-category">Ajouter une catégorie personnalisée</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="custom-category"
+                  value={customLabel}
+                  onChange={(e) => setCustomLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addCategory();
+                    }
+                  }}
+                  maxLength={LABEL_MAX_LENGTH}
+                  placeholder="Une chanson qui me rappelle l’été"
+                  aria-describedby={categoryError ? 'category-error' : undefined}
+                />
+                <Button type="button" variant="outline" onClick={addCategory}>
+                  <Plus aria-hidden="true" />
+                  Ajouter
+                </Button>
+              </div>
+              {categoryError && <p id="category-error" role="alert" className="text-sm text-destructive">{categoryError}</p>}
+            </div>
+          </fieldset>
+          {catalogError && (
+            <Alert variant="destructive">
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>Impossible de charger les catégories</AlertTitle>
+              <AlertDescription>{catalogError}</AlertDescription>
+              <Button type="button" variant="outline" onClick={() => setCatalogAttempt((attempt) => attempt + 1)}>
+                Réessayer
+              </Button>
+            </Alert>
+          )}
+
+          <Button type="submit" disabled={isSubmitting || loadingCatalog || Boolean(catalogError) || selected.length === 0} className="w-full sm:w-auto">
             {isSubmitting ? (
               <>
                 <LoaderCircle aria-hidden="true" className="animate-spin" />

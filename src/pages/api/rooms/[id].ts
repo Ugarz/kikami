@@ -1,5 +1,5 @@
 import type { APIContext } from 'astro';
-import { db, rooms, roomParticipants } from '../../../db';
+import { categories, db, rooms, roomParticipants } from '../../../db';
 import { eq } from 'drizzle-orm';
 
 export const prerender = false;
@@ -29,10 +29,16 @@ export async function GET({ params }: APIContext): Promise<Response> {
       .where(eq(roomParticipants.roomId, roomId))
       .orderBy(roomParticipants.joinedAt);
 
+    const roomCategories = await db
+      .select()
+      .from(categories)
+      .where(eq(categories.roomId, roomId));
+
     return new Response(
       JSON.stringify({
         room,
         participants,
+        categories: roomCategories,
       }),
       { status: 200 }
     );
