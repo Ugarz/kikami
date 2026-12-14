@@ -1,83 +1,36 @@
----
-const valid = "#bada55"
----
-
-<div id="container">
-	<header>
-        <div id="brand">Kikami</div>
-        <nav>
-            <a class="button" href="/">Accueil</a>
-            <a class="button" href="/create">Créer une partie</a>
-            <a class="button" href="/join">Rejoindre une partie</a>
-            <a class="button" href="/about">A propos</a>
-        </nav>
-	</header>
-</div>
-
-<style define:vars={{ valid }} >
-
-	#container {
-		font-family: Inter, Roboto, 'Helvetica Neue', 'Arial Nova', 'Nimbus Sans', Arial, sans-serif;
-		height: 10%;
-	}
-
-	header {
-		height: 100%;
-		display: flex;
-		justify-content: center;
-        width: 100%;
-        background: var(--valid);
-	}
-    
-    header > #brand {
-        
-        color: white;
-        font-weight: bold;
-        font-size: 1.5em;
-        margin-right: auto;
-    } 
-
-	nav {
-		display: flex;
-		align-items: start;
-		flex-direction: row;
-		justify-content: center;
-        align-items: center;
-		padding: 16px;
-        gap: 16px;
-        width: 100%;
-	}
-    
-	nav > a {
-		display: flex;
-		align-items: center;
-		padding: 10px 12px;
-		color: #111827;
-		text-decoration: none;
-		transition: color 0.2s;
-	}
-
-	nav > a:hover {
-		color: rgb(78, 80, 86);
-	}
-
-	nav > a svg {
-		height: 1em;
-		margin-left: 8px;
-	}
-
-	nav a.button {
-		color: white;
-        background: var(--primary);
-		/* background: linear-gradient(83.21deg, #3245ff 0%, #bc52ee 100%); */
-        border-radius: .35em;
-		box-shadow:
-			inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-			inset 0 -2px 0 rgba(0, 0, 0, 0.24);
-	}
-
-	nav a.button:hover {
-		color: rgb(230, 230, 230);
-		box-shadow: none;
-	}
-</style>
+<header class="border-b border-border/70 bg-background/90">
+	<div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+		<a
+			class="font-heading text-lg font-semibold tracking-tight text-foreground transition-colors hover:text-primary"
+			href="/"
+		>
+			Kikami
+		</a>
+		<nav aria-label="Navigation principale" class="flex flex-wrap items-center gap-1">
+			<a
+				class="rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				href="/"
+			>
+				Accueil
+			</a>
+			<a
+				class="rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				href="/create"
+			>
+				Créer une partie
+			</a>
+			<a
+				class="rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				href="/join"
+			>
+				Rejoindre une partie
+			</a>
+			<a
+				class="rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				href="/about"
+			>
+				À propos
+			</a>
+		</nav>
+	</div>
+</header>

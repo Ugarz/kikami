@@ -1,12 +1,38 @@
 import { useState, useEffect } from 'react';
+import {
+  ArrowRight,
+  CircleAlert,
+  LoaderCircle,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  UsersRound,
+} from 'lucide-react';
+
+import { Alert, AlertDescription, AlertTitle } from '@components/components/ui/alert';
+import { Badge } from '@components/components/ui/badge';
+import { Button, buttonVariants } from '@components/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@components/components/ui/card';
+import { Input } from '@components/components/ui/input';
+import { Label } from '@components/components/ui/label';
+import { Skeleton } from '@components/components/ui/skeleton';
+import { getRoomApiMessage } from './roomApiMessages';
 
 interface Room {
   id: string;
   code: string;
   name: string;
-  maxPlayers: number;
-  isAsync: boolean;
-  status: string;
+  maxPlayers: number | null;
+  isAsync: boolean | null;
+  status: string | null;
   createdAt: string;
 }
 
@@ -24,6 +50,13 @@ interface RoomData {
   participants: Participant[];
 }
 
+const roomStatusLabels: Record<string, string> = {
+  CREATION: 'En préparation',
+  SUBMISSION: 'Choix des morceaux',
+  PLAYING: 'En cours',
+  FINISHED: 'Terminée',
+};
+
 export default function RoomManager({ roomId }: { roomId: string }) {
   const [roomData, setRoomData] = useState<RoomData | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -33,6 +66,11 @@ export default function RoomManager({ roomId }: { roomId: string }) {
   const [isHost, setIsHost] = useState<boolean>(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [kicked, setKicked] = useState<boolean>(false);
+  const [shareUrl, setShareUrl] = useState('');
+
+  useEffect(() => {
+    setShareUrl(window.location.href);
+  }, []);
 
   // Récupérer l'état d'hôte depuis sessionStorage
   useEffect(() => {
@@ -62,11 +100,13 @@ export default function RoomManager({ roomId }: { roomId: string }) {
             window.location.href = '/';
             return;
           }
-          throw new Error('Room not found');
+          const errorData = await response.json();
+          throw new Error(getRoomApiMessage(errorData.error, 'Impossible de charger le salon.'));
         }
 
         const data = await response.json();
         setRoomData(data);
+        setError(null);
         
         // Vérifier si l'utilisateur actuel est l'hôte
         const currentUserName = sessionStorage.getItem(`room_${roomId}_userName`);
@@ -96,7 +136,7 @@ export default function RoomManager({ roomId }: { roomId: string }) {
           }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load room');
+        setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de charger le salon.'));
       } finally {
         setInitialLoading(false);
         setRefreshing(false);
@@ -114,7 +154,7 @@ export default function RoomManager({ roomId }: { roomId: string }) {
   const handleDeleteRoom = async () => {
     if (!roomData || !isHost) return;
     
-    if (!confirm('Êtes-vous sûr de vouloir supprimer cette room ?')) {
+    if (!confirm('Êtes-vous sûr de vouloir supprimer ce salon ?')) {
       return;
     }
 
@@ -127,13 +167,13 @@ export default function RoomManager({ roomId }: { roomId: string }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to delete room');
+        throw new Error(getRoomApiMessage(data.error, 'Impossible de supprimer le salon.'));
       }
 
       // Rediriger vers la page d'accueil
       window.location.href = '/';
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete room');
+      setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de supprimer le salon.'));
     } finally {
       setActionLoading(null);
     }
@@ -155,7 +195,7 @@ export default function RoomManager({ roomId }: { roomId: string }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to update room name');
+        throw new Error(getRoomApiMessage(data.error, 'Impossible de modifier le salon.'));
       }
 
       setRoomData({
@@ -164,7 +204,7 @@ export default function RoomManager({ roomId }: { roomId: string }) {
       });
       setEditingName('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update room name');
+      setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de modifier le salon.'));
     } finally {
       setActionLoading(null);
     }
@@ -173,7 +213,7 @@ export default function RoomManager({ roomId }: { roomId: string }) {
   const handleRemoveParticipant = async (participantId: string, participantName: string) => {
     if (!roomData || !isHost) return;
     
-    if (!confirm(`Retirer ${participantName} de la room ?`)) {
+    if (!confirm(`Retirer ${participantName} du salon ?`)) {
       return;
     }
 
@@ -189,243 +229,250 @@ export default function RoomManager({ roomId }: { roomId: string }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to remove participant');
+        throw new Error(getRoomApiMessage(data.error, 'Impossible de retirer ce participant.'));
       }
 
       // Rafraîchir les données
       const refreshResponse = await fetch(`/api/rooms/${roomId}`);
-      if (refreshResponse.ok) {
-        const refreshedData = await refreshResponse.json();
-        setRoomData(refreshedData);
+      const refreshedData = await refreshResponse.json();
+      if (!refreshResponse.ok) {
+        throw new Error(getRoomApiMessage(refreshedData.error, 'Impossible de recharger le salon.'));
       }
+      setRoomData(refreshedData);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to remove participant');
+      setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de retirer ce participant.'));
     } finally {
       setActionLoading(null);
     }
   };
 
   if (initialLoading) {
-    return <div>Chargement de la room...</div>;
+    return (
+      <div className="mx-auto max-w-4xl">
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-4 w-64" />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-32 w-full" />
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
-  if (error) {
-    return <div style={{ color: 'red' }}>{error}</div>;
-  }
-
-  if (!roomData) {
-    return <div>Room introuvable</div>;
-  }
-
-  // Si l'utilisateur a été retiré de la room
   if (kicked) {
     return (
-      <div style={{
-        maxWidth: '500px',
-        margin: '50px auto',
-        padding: '30px',
-        background: '#ffebee',
-        borderRadius: '12px',
-        textAlign: 'center',
-        border: '1px solid #f44336'
-      }}>
-        <h2 style={{ color: '#f44336', marginBottom: '20px' }}>
-          Vous avez été retiré de la room
-        </h2>
-        <p style={{ marginBottom: '20px' }}>
-          L'hôte vous a retiré de cette partie.
-        </p>
-        <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-          <button
-            onClick={() => window.location.href = '/join'}
-            style={{
-              padding: '12px 24px',
-              background: '#4CAF50',
-              color: 'white',
-              border: 'none',
-              borderRadius: '6px',
-              cursor: 'pointer'
-            }}
-          >
-            Rejoindre une autre room
-          </button>
-          <button
+      <Card className="mx-auto max-w-xl">
+        <CardHeader>
+          <Badge variant="destructive" className="mb-1 w-fit">Accès retiré</Badge>
+          <CardTitle>Vous avez été retiré du salon</CardTitle>
+          <CardDescription>
+            L’hôte vous a retiré de cette partie. Vous pouvez rejoindre un autre salon ou réessayer.
+          </CardDescription>
+        </CardHeader>
+        <CardFooter className="flex flex-col items-stretch gap-3 sm:flex-row">
+          <a href="/join" className={buttonVariants({ variant: 'outline' })}>
+            Rejoindre un autre salon
+            <ArrowRight aria-hidden="true" />
+          </a>
+          <Button
             onClick={() => {
-              // Nettoyer et revenir au formulaire
               sessionStorage.removeItem(`room_${roomId}_userName`);
               sessionStorage.removeItem(`room_${roomId}_isHost`);
               sessionStorage.removeItem(`room_${roomId}_participantId`);
               window.dispatchEvent(new Event('storage'));
             }}
-            style={{
-              padding: '12px 24px',
-              background: '#2196F3',
-              color: 'white',
-              border: 'none',
-              borderRadius: '6px',
-              cursor: 'pointer'
-            }}
           >
             Rejoindre à nouveau
-          </button>
-        </div>
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-4xl">
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Impossible de charger le salon</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       </div>
     );
   }
 
+  if (!roomData) {
+    return (
+      <Card className="mx-auto max-w-4xl">
+        <CardHeader>
+          <CardTitle>Salon introuvable</CardTitle>
+          <CardDescription>Ce salon n’est plus disponible.</CardDescription>
+        </CardHeader>
+        <CardFooter>
+          <a href="/join" className={buttonVariants()}>
+            Voir les salons
+            <ArrowRight aria-hidden="true" />
+          </a>
+        </CardFooter>
+      </Card>
+    );
+  }
+
   const { room, participants } = roomData;
+  const playerLimit = room.maxPlayers ?? '∞';
 
   return (
-    <div style={{ padding: '20px', maxWidth: '800px', margin: '0 auto' }}>
-      {/* Header */}
-      <div style={{ marginBottom: '20px' }}>
-        <h1>Room: {room.name}</h1>
-        <p>Code: <strong>{room.code}</strong></p>
-        <p>
-          Statut: {room.status} | Joueurs: {participants.length}/{room.maxPlayers}
-        </p>
-        
-        {isHost && (
-          <div style={{ marginTop: '10px' }}>
-            <span style={{ 
-              background: '#4CAF50', 
-              color: 'white', 
-              padding: '4px 8px', 
-              borderRadius: '4px',
-              fontSize: '12px'
-            }}>
-              HÔTE
-            </span>
+    <div className="mx-auto w-full max-w-4xl space-y-6">
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-2">
+              <Badge variant="outline">Salon</Badge>
+              <CardTitle className="text-2xl sm:text-3xl">{room.name}</CardTitle>
+              <CardDescription>
+                Code <span className="font-mono font-semibold tracking-widest text-foreground">{room.code}</span>
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary">
+                {room.status ? roomStatusLabels[room.status] ?? room.status : 'Statut inconnu'}
+              </Badge>
+              {isHost && (
+                <Badge>
+                  <ShieldCheck aria-hidden="true" />
+                  Hôte
+                </Badge>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-muted/50 p-4">
+            <p className="text-sm text-muted-foreground">Participants</p>
+            <p className="mt-1 flex items-center gap-2 font-heading text-2xl font-semibold">
+              <UsersRound aria-hidden="true" className="size-5 text-primary" />
+              {participants.length}
+              <span className="text-base font-normal text-muted-foreground">/ {playerLimit}</span>
+            </p>
+          </div>
+          <div className="rounded-xl bg-muted/50 p-4">
+            <p className="text-sm text-muted-foreground">Lien à partager</p>
+            <p className="mt-1 break-all font-mono text-sm font-medium text-foreground">
+              {shareUrl || `/game/${roomId}`}
+            </p>
+          </div>
+        </CardContent>
+      </Card>
 
-      {/* Actions de l'hôte */}
       {isHost && (
-        <div style={{ 
-          background: '#f5f5f5', 
-          padding: '15px', 
-          borderRadius: '8px',
-          marginBottom: '20px'
-        }}>
-          <h3>Actions de l'hôte</h3>
-          
-          {/* Modifier le nom */}
-          <div style={{ marginBottom: '10px' }}>
-            <input
-              type="text"
-              value={editingName}
-              onChange={(e) => setEditingName(e.target.value)}
-              placeholder="Nouveau nom de la room"
-              style={{ padding: '8px', marginRight: '10px', borderRadius: '4px' }}
-            />
-            <button
-              onClick={handleUpdateRoomName}
-              disabled={actionLoading === 'rename' || !editingName.trim()}
-              style={{ padding: '8px 16px', borderRadius: '4px' }}
+        <Card>
+          <CardHeader>
+            <CardTitle>Actions de l’hôte</CardTitle>
+            <CardDescription>Gérez le nom et les participants de votre salon.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="space-y-2">
+              <Label htmlFor="room-name">Renommer le salon</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="room-name"
+                  type="text"
+                  value={editingName}
+                  onChange={(e) => setEditingName(e.target.value)}
+                  placeholder="Nouveau nom du salon"
+                />
+                <Button
+                  onClick={handleUpdateRoomName}
+                  disabled={actionLoading === 'rename' || !editingName.trim()}
+                  className="shrink-0"
+                >
+                  {actionLoading === 'rename' ? (
+                    <LoaderCircle aria-hidden="true" className="animate-spin" />
+                  ) : (
+                    <Pencil aria-hidden="true" />
+                  )}
+                  {actionLoading === 'rename' ? 'Enregistrement…' : 'Renommer'}
+                </Button>
+              </div>
+            </div>
+            <Button
+              variant="destructive"
+              onClick={handleDeleteRoom}
+              disabled={actionLoading === 'delete'}
             >
-              {actionLoading === 'rename' ? 'Enregistrement...' : 'Renommer'}
-            </button>
-          </div>
-
-          {/* Supprimer la room */}
-          <button
-            onClick={handleDeleteRoom}
-            disabled={actionLoading === 'delete'}
-            style={{
-              padding: '8px 16px',
-              background: '#f44336',
-              color: 'white',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: 'pointer'
-            }}
-          >
-            {actionLoading === 'delete' ? 'Suppression...' : 'Supprimer la room'}
-          </button>
-        </div>
+              {actionLoading === 'delete' ? (
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
+              ) : (
+                <Trash2 aria-hidden="true" />
+              )}
+              {actionLoading === 'delete' ? 'Suppression…' : 'Supprimer le salon'}
+            </Button>
+          </CardContent>
+        </Card>
       )}
 
-      {/* Liste des participants */}
-      <div style={{ marginTop: '30px' }}>
-        <h3>
-          Participants ({participants.length}/{room.maxPlayers})
-          {refreshing && (
-            <span style={{ 
-              marginLeft: '10px', 
-              fontSize: '12px',
-              color: '#999'
-            }}>
-              (rafraîchissement...)
-            </span>
-          )}
-        </h3>
-        
-        {participants.length === 0 ? (
-          <p>Aucun participant pour l'instant.</p>
-        ) : (
-          <ul style={{ listStyle: 'none', padding: 0 }}>
-            {participants.map((participant) => (
-              <li
-                key={participant.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '10px',
-                  borderBottom: '1px solid #eee',
-                  background: participant.isHost ? '#f0fff0' : 'white'
-                }}
-              >
-                <span>
-                  <strong>{participant.userName}</strong>
-                  {participant.isHost && (
-                    <span style={{ 
-                      marginLeft: '10px', 
-                      color: '#4CAF50',
-                      fontSize: '12px'
-                    }}>
-                      (Hôte)
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <CardTitle>Participants</CardTitle>
+              <CardDescription>{participants.length} sur {playerLimit} joueurs</CardDescription>
+            </div>
+            <Badge variant="outline" className="gap-1.5">
+              <RefreshCw aria-hidden="true" className={refreshing ? 'size-3 animate-spin' : 'size-3'} />
+              {refreshing ? 'Actualisation' : 'En direct'}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {participants.length === 0 ? (
+            <p className="rounded-xl bg-muted/50 px-4 py-6 text-center text-sm text-muted-foreground">
+              Aucun participant pour le moment. Partagez le code pour démarrer.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {participants.map((participant) => (
+                <li
+                  key={participant.id}
+                  className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground">
+                      {participant.userName.slice(0, 1).toUpperCase()}
                     </span>
+                    <span className="font-medium">{participant.userName}</span>
+                    {participant.isHost && <Badge variant="secondary">Hôte</Badge>}
+                  </div>
+                  {isHost && !participant.isHost && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleRemoveParticipant(participant.id, participant.userName)}
+                      disabled={actionLoading === `remove_${participant.id}`}
+                    >
+                      {actionLoading === `remove_${participant.id}` ? (
+                        <LoaderCircle aria-hidden="true" className="animate-spin" />
+                      ) : (
+                        <Trash2 aria-hidden="true" />
+                      )}
+                      {actionLoading === `remove_${participant.id}` ? 'Retrait…' : 'Retirer'}
+                    </Button>
                   )}
-                </span>
-                
-                {isHost && !participant.isHost && (
-                  <button
-                    onClick={() => handleRemoveParticipant(
-                      participant.id, 
-                      participant.userName
-                    )}
-                    disabled={actionLoading === `remove_${participant.id}`}
-                    style={{
-                      background: '#ff9800',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '4px',
-                      padding: '4px 8px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {actionLoading === `remove_${participant.id}` 
-                      ? 'Retrait...' 
-                      : 'Retirer'}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {/* Lien pour partager */}
-      <div style={{ marginTop: '30px', padding: '15px', background: '#f0f0f0', borderRadius: '8px' }}>
-        <p>
-          <strong>Partager cette room:</strong> {window.location.href}
-        </p>
-        <p>
-          <strong>Code:</strong> {room.code}
-        </p>
-      </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+        <CardFooter className="border-t flex-col items-start gap-1">
+          <p className="text-sm font-medium">Code à partager</p>
+          <p className="font-mono text-lg font-semibold tracking-widest text-primary">{room.code}</p>
+          <p className="break-all text-xs text-muted-foreground">{shareUrl || `/game/${roomId}`}</p>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

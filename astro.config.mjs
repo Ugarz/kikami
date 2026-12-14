@@ -4,6 +4,7 @@ import { defineConfig, envField, logHandlers } from 'astro/config';
 import node from "@astrojs/node";
 
 import react from "@astrojs/react";
+import tailwindcss from "@tailwindcss/vite";
 
 // https://astro.build/config
 export default defineConfig({
@@ -24,5 +25,8 @@ export default defineConfig({
     mode: "standalone"
   }),
 
-  integrations: [react()]
+  integrations: [react()],
+  vite: {
+    plugins: [tailwindcss()],
+  },
 });

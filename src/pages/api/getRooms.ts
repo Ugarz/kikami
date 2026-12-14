@@ -17,6 +17,9 @@ export async function GET(): Promise<Response> {
     return new Response(JSON.stringify(apiRooms));
   } catch (error) {
     console.error('Error fetching rooms:', error);
-    return new Response(JSON.stringify([]), { status: 500 });
+    return new Response(
+      JSON.stringify({ error: 'Failed to fetch rooms' }),
+      { status: 500 }
+    );
   }
 }

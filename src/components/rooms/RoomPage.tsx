@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import RoomManager from './RoomManager';
 import RoomJoinForm from './RoomJoinForm';
+import { Card, CardContent, CardHeader } from '@components/components/ui/card';
+import { Skeleton } from '@components/components/ui/skeleton';
 
 export default function RoomPage({ roomId }: { roomId: string }) {
   const [isRegistered, setIsRegistered] = useState<boolean>(false);
@@ -40,7 +42,18 @@ export default function RoomPage({ roomId }: { roomId: string }) {
   }, [roomId, isRegistered]);
 
   if (loading) {
-    return <div>Chargement...</div>;
+    return (
+      <Card className="mx-auto max-w-3xl">
+        <CardHeader>
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-4 w-56" />
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-32 w-full" />
+        </CardContent>
+      </Card>
+    );
   }
 
   return isRegistered ? (

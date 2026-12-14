@@ -17,7 +17,7 @@ export const rooms = sqliteTable("rooms", {
   name: text("name").notNull(),
   maxPlayers: integer("max_players").default(6),
   isAsync: integer("is_async", { mode: "boolean" }).default(false),
-  status: text("status").default("CREATION" as RoomStatus),
+  status: text("status").$type<RoomStatus>().default("CREATION"),
   createdAt: integer("created_at", { mode: "timestamp" }).default(
     sql`(strftime('%s', 'now'))`
   ),

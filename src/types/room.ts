@@ -4,9 +4,9 @@ export type Room = {
   id: string;
   code: string;
   name: string;
-  maxPlayers: number;
+  maxPlayers: number | null;
   isAsync: boolean;
-  status: RoomStatus;
+  status: RoomStatus | null;
   createdAt: Date | string;
 };
 
@@ -15,8 +15,8 @@ export type ApiRoom = {
   id: string;
   code: string;
   name: string;
-  maxPlayers: number;
-  status: RoomStatus;
+  maxPlayers: number | null;
+  status: RoomStatus | null;
   url: string;
 };
 

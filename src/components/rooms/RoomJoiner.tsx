@@ -1,4 +1,20 @@
 import { useState } from 'react';
+import { ArrowRight, CircleAlert, LoaderCircle, TriangleAlert, UsersRound } from 'lucide-react';
+
+import { Alert, AlertDescription, AlertTitle } from '@components/components/ui/alert';
+import { Badge } from '@components/components/ui/badge';
+import { Button, buttonVariants } from '@components/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@components/components/ui/card';
+import { Input } from '@components/components/ui/input';
+import { Label } from '@components/components/ui/label';
+import { getRoomApiMessage } from './roomApiMessages';
 
 export default function RoomJoiner() {
   const [roomCode, setRoomCode] = useState('');
@@ -6,6 +22,7 @@ export default function RoomJoiner() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [similarWarning, setSimilarWarning] = useState<string | null>(null);
+  const [similarityCheckError, setSimilarityCheckError] = useState<string | null>(null);
   const [roomUrl, setRoomUrl] = useState<string | null>(null);
   const [isHost, setIsHost] = useState<boolean>(false);
 
@@ -13,20 +30,28 @@ export default function RoomJoiner() {
   const checkSimilarity = async (username: string, code: string) => {
     if (!username.trim() || !code.trim()) {
       setSimilarWarning(null);
+      setSimilarityCheckError(null);
       return;
     }
 
     try {
+      setSimilarityCheckError(null);
       const response = await fetch(`/api/check-username-by-code?roomCode=${encodeURIComponent(code)}&username=${encodeURIComponent(username)}`);
       const data = await response.json();
-      
+
+      if (!response.ok) {
+        throw new Error(getRoomApiMessage(data.error, 'La vérification du pseudo a échoué.'));
+      }
+
+      setSimilarityCheckError(null);
       if (data.isSimilar) {
         setSimilarWarning(data.message);
       } else {
         setSimilarWarning(null);
       }
-    } catch (error) {
+    } catch {
       setSimilarWarning(null);
+      setSimilarityCheckError('La vérification du pseudo est momentanément indisponible.');
     }
   };
 
@@ -56,16 +81,16 @@ export default function RoomJoiner() {
             setRoomUrl(data.room.url);
             setIsHost(data.isHost);
           } else {
-            setError(data.error);
+            setError(getRoomApiMessage(data.error, 'Impossible de rejoindre le salon.'));
           }
           return;
         }
         // Gérer l'erreur "pseudo déjà pris"
         if (data.error === 'Username already taken in this room') {
-          setError('Ce pseudo est déjà pris dans cette room');
+          setError('Ce pseudo est déjà utilisé dans ce salon.');
           return;
         }
-        throw new Error(data.error || 'Failed to join room');
+        throw new Error(getRoomApiMessage(data.error, 'Impossible de rejoindre le salon.'));
       }
 
       setRoomUrl(data.room.url);
@@ -85,55 +110,102 @@ export default function RoomJoiner() {
 
   if (roomUrl) {
     return (
-      <div>
-        <h2>Room rejointe avec succès !</h2>
-        {isHost && <p>Tu es l'hôte de cette room.</p>}
-        <p>
-          <a href={roomUrl}>Aller à la room</a>
-        </p>
-      </div>
+      <Card>
+        <CardHeader>
+          <Badge variant="secondary" className="mb-1 w-fit">
+            <UsersRound aria-hidden="true" />
+            Salon rejoint
+          </Badge>
+          <CardTitle>Vous êtes prêt à jouer</CardTitle>
+          <CardDescription>
+            {isHost ? 'Vous êtes l’hôte de ce salon.' : 'Vous avez rejoint le salon.'}
+          </CardDescription>
+        </CardHeader>
+        <CardFooter>
+          <a href={roomUrl} className={buttonVariants({ size: 'lg' })}>
+            Ouvrir le salon
+            <ArrowRight aria-hidden="true" />
+          </a>
+        </CardFooter>
+      </Card>
     );
   }
 
   return (
-    <div>
-      <h2>Rejoindre une room</h2>
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-      {similarWarning && !error && (
-        <p style={{ color: '#ff9800', fontSize: '14px' }}>
-          ⚠️ {similarWarning}
-        </p>
-      )}
-      <form onSubmit={handleSubmit}>
-        <div>
-          <label htmlFor="roomCode">Code de la room</label>
-          <input
-            type="text"
-            id="roomCode"
-            value={roomCode}
-            onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-            maxLength={4}
-            placeholder="ex: KIKA"
-            required
-          />
-        </div>
-        <div>
-          <label htmlFor="userName">Votre pseudo</label>
-          <input
-            type="text"
-            id="userName"
-            value={userName}
-            onChange={(e) => {
-              setUserName(e.target.value);
-              checkSimilarity(e.target.value, roomCode);
-            }}
-            required
-          />
-        </div>
-        <button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Rejoindre...' : 'Rejoindre'}
-        </button>
-      </form>
-    </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>Rejoindre un salon</CardTitle>
+        <CardDescription>
+          Saisissez le code reçu et choisissez le pseudo que vos amis verront.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {error && (
+          <Alert variant="destructive" className="mb-5">
+            <CircleAlert aria-hidden="true" />
+            <AlertTitle>Impossible de rejoindre</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+
+        {similarWarning && !error && (
+          <Alert className="mb-5">
+            <TriangleAlert aria-hidden="true" />
+            <AlertTitle>Pseudo ressemblant</AlertTitle>
+            <AlertDescription>{similarWarning}</AlertDescription>
+          </Alert>
+        )}
+
+        {similarityCheckError && (
+          <Alert className="mb-5">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{similarityCheckError}</AlertDescription>
+          </Alert>
+        )}
+
+        <form className="space-y-5" onSubmit={handleSubmit}>
+          <div className="space-y-2">
+            <Label htmlFor="roomCode">Code du salon</Label>
+            <Input
+              type="text"
+              id="roomCode"
+              value={roomCode}
+              onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+              maxLength={4}
+              placeholder="Ex. KIKA"
+              autoComplete="off"
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="userName">Votre pseudo</Label>
+            <Input
+              type="text"
+              id="userName"
+              value={userName}
+              onChange={(e) => {
+                setUserName(e.target.value);
+                checkSimilarity(e.target.value, roomCode);
+              }}
+              autoComplete="nickname"
+              required
+            />
+          </div>
+          <Button type="submit" disabled={isSubmitting} className="w-full">
+            {isSubmitting ? (
+              <>
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
+                Connexion en cours…
+              </>
+            ) : (
+              <>
+                Rejoindre la partie
+                <ArrowRight aria-hidden="true" />
+              </>
+            )}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }

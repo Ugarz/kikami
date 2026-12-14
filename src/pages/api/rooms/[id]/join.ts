@@ -1,6 +1,6 @@
 import type { APIContext } from 'astro';
 import { db, rooms, roomParticipants } from '../../../../db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { getOrCreateClientId, getClientIdCookie } from '../../../../utils/clientId';
 
 export const prerender = false;
@@ -38,28 +38,20 @@ export async function POST({ params, request }: APIContext): Promise<Response> {
       );
     }
 
-    // Vérifier que la room n'est pas pleine
     const participants = await db
       .select()
       .from(roomParticipants)
       .where(eq(roomParticipants.roomId, roomId));
-
-    if (room.maxPlayers && participants.length >= room.maxPlayers) {
-      return new Response(
-        JSON.stringify({ error: 'Room is full' }),
-        { status: 400 }
-      );
-    }
 
     // Vérifier si CE CLIENT est déjà dans la room
     try {
       const [existingByClient] = await db
         .select()
         .from(roomParticipants)
-        .where(
-          eq(roomParticipants.roomId, roomId) &&
+        .where(and(
+          eq(roomParticipants.roomId, roomId),
           eq(roomParticipants.clientId, clientId)
-        )
+        ))
         .limit(1);
 
       if (existingByClient) {
@@ -76,15 +68,17 @@ export async function POST({ params, request }: APIContext): Promise<Response> {
         );
       }
     } catch (dbError) {
-      if (dbError.message?.includes('UNIQUE constraint failed') || 
-          dbError.message?.includes('client_room_unique')) {
+      if (dbError instanceof Error && (
+        dbError.message.includes('UNIQUE constraint failed') ||
+        dbError.message.includes('client_room_unique')
+      )) {
         const [existingByClient] = await db
           .select()
           .from(roomParticipants)
-          .where(
-            eq(roomParticipants.roomId, roomId) &&
+          .where(and(
+            eq(roomParticipants.roomId, roomId),
             eq(roomParticipants.clientId, clientId)
-          );
+          ));
         
         return new Response(
           JSON.stringify({
@@ -101,15 +95,22 @@ export async function POST({ params, request }: APIContext): Promise<Response> {
       throw dbError;
     }
 
+    if (room.maxPlayers && participants.length >= room.maxPlayers) {
+      return new Response(
+        JSON.stringify({ error: 'Room is full' }),
+        { status: 400 }
+      );
+    }
+
     // Vérifier si un participant avec ce PSEUDO existe déjà
     try {
       const [existingByName] = await db
         .select()
         .from(roomParticipants)
-        .where(
-          eq(roomParticipants.roomId, roomId) &&
+        .where(and(
+          eq(roomParticipants.roomId, roomId),
           eq(roomParticipants.userName, normalizedUserName)
-        )
+        ))
         .limit(1);
 
       if (existingByName) {
@@ -121,8 +122,10 @@ export async function POST({ params, request }: APIContext): Promise<Response> {
         );
       }
     } catch (dbError) {
-      if (dbError.message?.includes('UNIQUE constraint failed') || 
-          dbError.message?.includes('username_room_unique')) {
+      if (dbError instanceof Error && (
+        dbError.message.includes('UNIQUE constraint failed') ||
+        dbError.message.includes('username_room_unique')
+      )) {
         return new Response(
           JSON.stringify({
             error: 'Username already taken in this room',
@@ -143,12 +146,9 @@ export async function POST({ params, request }: APIContext): Promise<Response> {
     }).returning();
 
     // Préparer la réponse avec le cookie si nécessaire
-    let headers: HeadersInit = {};
-    if (needsSetCookie) {
-      headers = {
-        'Set-Cookie': getClientIdCookie(clientId),
-      };
-    }
+    const headers = needsSetCookie
+      ? { 'Set-Cookie': getClientIdCookie(clientId) }
+      : undefined;
 
     return new Response(
       JSON.stringify({

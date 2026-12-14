@@ -1,10 +1,27 @@
 import { useState, useEffect } from 'react';
+import { ArrowRight, CircleAlert, LoaderCircle, TriangleAlert, UsersRound } from 'lucide-react';
+
+import { Alert, AlertDescription, AlertTitle } from '@components/components/ui/alert';
+import { Badge } from '@components/components/ui/badge';
+import { Button, buttonVariants } from '@components/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@components/components/ui/card';
+import { Input } from '@components/components/ui/input';
+import { Label } from '@components/components/ui/label';
+import { Skeleton } from '@components/components/ui/skeleton';
+import { getRoomApiMessage } from './roomApiMessages';
 
 interface RoomInfo {
   room: {
     id: string;
     name: string;
-    maxPlayers: number;
+    maxPlayers: number | null;
   };
   participants: { id: string; roomId: string; userName: string; isHost: boolean; joinedAt: string }[];
 }
@@ -14,20 +31,27 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [similarWarning, setSimilarWarning] = useState<string | null>(null);
+  const [similarityCheckError, setSimilarityCheckError] = useState<string | null>(null);
   const [roomInfo, setRoomInfo] = useState<RoomInfo | null>(null);
   const [loadingRoomInfo, setLoadingRoomInfo] = useState(true);
+  const [roomInfoError, setRoomInfoError] = useState<string | null>(null);
 
   // Vérifier l'état de la room au montage
   useEffect(() => {
     const fetchRoomInfo = async () => {
       try {
         const response = await fetch(`/api/rooms/${roomId}`);
-        if (response.ok) {
-          const data = await response.json();
-          setRoomInfo(data);
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(getRoomApiMessage(data.error, 'Impossible de charger ce salon.'));
         }
+
+        setRoomInfo(data);
+        setRoomInfoError(null);
       } catch (err) {
-        console.error('Error fetching room info:', err);
+        setRoomInfoError(
+          err instanceof Error ? err.message : 'Impossible de charger ce salon.'
+        );
       } finally {
         setLoadingRoomInfo(false);
       }
@@ -39,21 +63,28 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
   const checkSimilarity = async (username: string) => {
     if (!username.trim() || !roomId) {
       setSimilarWarning(null);
+      setSimilarityCheckError(null);
       return;
     }
 
     try {
+      setSimilarityCheckError(null);
       const response = await fetch(`/api/rooms/${roomId}/check-username?username=${encodeURIComponent(username)}`);
       const data = await response.json();
-      
+
+      if (!response.ok) {
+        throw new Error(getRoomApiMessage(data.error, 'La vérification du pseudo a échoué.'));
+      }
+
+      setSimilarityCheckError(null);
       if (data.isSimilar) {
         setSimilarWarning(data.message);
       } else {
         setSimilarWarning(null);
       }
-    } catch (error) {
-      console.error('Error checking username similarity:', error);
+    } catch {
       setSimilarWarning(null);
+      setSimilarityCheckError('La vérification du pseudo est momentanément indisponible.');
     }
   };
 
@@ -84,16 +115,16 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
             sessionStorage.setItem(`room_${roomId}_clientId`, data.clientId || '');
             window.dispatchEvent(new Event('storage'));
           } else {
-            setError(data.error);
+            setError(getRoomApiMessage(data.error, 'Impossible de rejoindre le salon.'));
           }
           return;
         }
         // Gérer l'erreur "pseudo déjà pris"
         if (data.error === 'Username already taken in this room') {
-          setError('Ce pseudo est déjà pris dans cette room');
+          setError('Ce pseudo est déjà utilisé dans ce salon.');
           return;
         }
-        throw new Error(data.error || 'Failed to join room');
+        throw new Error(getRoomApiMessage(data.error, 'Impossible de rejoindre le salon.'));
       }
 
       // Succès : stocker les infos, RoomPage détectera le changement
@@ -110,137 +141,147 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
   };
 
   // Vérifier si la room est complète
-  const isRoomFull = roomInfo && roomInfo.participants.length >= roomInfo.room.maxPlayers;
+  const isRoomFull = Boolean(
+    roomInfo &&
+    roomInfo.room.maxPlayers !== null &&
+    roomInfo.participants.length >= roomInfo.room.maxPlayers
+  );
 
   if (loadingRoomInfo) {
-    return <div>Chargement...</div>;
+    return (
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-4 w-64" />
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </CardContent>
+      </Card>
+    );
   }
 
-  // Si la room est complète, afficher un message
-  if (isRoomFull) {
+  if (roomInfoError) {
     return (
-      <div style={{
-        maxWidth: '400px',
-        margin: '50px auto',
-        padding: '30px',
-        background: '#fff3e0',
-        borderRadius: '12px',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-        textAlign: 'center',
-        border: '1px solid #ff9800'
-      }}>
-        <h2 style={{ color: '#ff9800', marginBottom: '20px' }}>
-          Room complète
-        </h2>
-        <p style={{ marginBottom: '20px' }}>
-          La room "{roomInfo?.room.name}" a atteint son nombre maximum de joueurs 
-          ({roomInfo?.participants.length}/{roomInfo?.room.maxPlayers}).
-        </p>
-        <p style={{ marginBottom: '25px', fontSize: '14px', color: '#666' }}>
-          Essayez de rejoindre une autre room ou contactez l'hôte.
-        </p>
-        <button
-          onClick={() => window.location.href = '/join'}
-          style={{
-            padding: '12px 24px',
-            background: '#4CAF50',
-            color: 'white',
-            border: 'none',
-            borderRadius: '6px',
-            cursor: 'pointer'
-          }}
-        >
-          Voir les autres rooms
-        </button>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Salon indisponible</CardTitle>
+          <CardDescription>Nous n’avons pas pu charger les informations du salon.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden="true" />
+            <AlertTitle>Erreur de chargement</AlertTitle>
+            <AlertDescription>{roomInfoError}</AlertDescription>
+          </Alert>
+        </CardContent>
+        <CardFooter>
+          <a href="/join" className={buttonVariants({ variant: 'outline' })}>
+            Voir les autres salons
+          </a>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  if (isRoomFull && roomInfo) {
+    return (
+      <Card>
+        <CardHeader>
+          <Badge variant="destructive" className="mb-1 w-fit">Complet</Badge>
+          <CardTitle>Ce salon a atteint sa limite</CardTitle>
+          <CardDescription>
+            {roomInfo.room.name} compte déjà {roomInfo.participants.length} joueurs sur{' '}
+            {roomInfo.room.maxPlayers}.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            Essayez un autre salon ou contactez son hôte.
+          </p>
+        </CardContent>
+        <CardFooter>
+          <a href="/join" className={buttonVariants()}>
+            Voir les autres salons
+            <ArrowRight aria-hidden="true" />
+          </a>
+        </CardFooter>
+      </Card>
     );
   }
 
   return (
-    <div style={{
-      maxWidth: '400px',
-      margin: '50px auto',
-      padding: '30px',
-      background: 'white',
-      borderRadius: '12px',
-      boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-      textAlign: 'center'
-    }}>
-      <h2 style={{ color: '#333', marginBottom: '20px' }}>
-        Rejoindre la room
-      </h2>
-      
-      {roomInfo && (
-        <p style={{ color: '#666', marginBottom: '5px' }}>
-          Room: <strong>{roomInfo.room.name}</strong>
-        </p>
-      )}
-      <p style={{ color: '#666', marginBottom: '25px' }}>
-        Entrez votre pseudo pour rejoindre cette partie
-      </p>
+    <Card>
+      <CardHeader>
+        <Badge variant="outline" className="mb-1 w-fit">
+          <UsersRound aria-hidden="true" />
+          {roomInfo?.room.name ?? 'Salon'}
+        </Badge>
+        <CardTitle>Rejoindre la partie</CardTitle>
+        <CardDescription>
+          Entrez votre pseudo pour retrouver vos amis dans le salon.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {error && (
+          <Alert variant="destructive" className="mb-5">
+            <CircleAlert aria-hidden="true" />
+            <AlertTitle>Connexion impossible</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
 
-      {error && (
-        <div style={{
-          color: '#f44336',
-          background: '#ffebee',
-          padding: '10px',
-          borderRadius: '6px',
-          marginBottom: '15px'
-        }}>
-          {error}
-        </div>
-      )}
+        {similarWarning && !error && (
+          <Alert className="mb-5">
+            <TriangleAlert aria-hidden="true" />
+            <AlertTitle>Pseudo ressemblant</AlertTitle>
+            <AlertDescription>{similarWarning}</AlertDescription>
+          </Alert>
+        )}
 
-      {similarWarning && !error && (
-        <div style={{
-          color: '#ff9800',
-          background: '#fff3e0',
-          padding: '10px',
-          borderRadius: '6px',
-          marginBottom: '15px',
-          fontSize: '14px'
-        }}>
-          ⚠️ {similarWarning}
-        </div>
-      )}
+        {similarityCheckError && (
+          <Alert className="mb-5">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{similarityCheckError}</AlertDescription>
+          </Alert>
+        )}
 
-      <form onSubmit={handleSubmit}>
-        <input
-          type="text"
-          value={userName}
-          onChange={(e) => {
-            setUserName(e.target.value);
-            checkSimilarity(e.target.value);
-          }}
-          placeholder="Votre pseudo"
-          required
-          style={{
-            width: '100%',
-            padding: '12px',
-            marginBottom: '15px',
-            border: '1px solid #ddd',
-            borderRadius: '6px',
-            fontSize: '16px'
-          }}
-        />
-
-        <button
-          type="submit"
-          disabled={isSubmitting || !userName.trim()}
-          style={{
-            width: '100%',
-            padding: '12px',
-            background: isSubmitting ? '#999' : '#4CAF50',
-            color: 'white',
-            border: 'none',
-            borderRadius: '6px',
-            fontSize: '16px',
-            cursor: isSubmitting ? 'not-allowed' : 'pointer'
-          }}
-        >
-          {isSubmitting ? 'Rejoindre...' : 'Rejoindre la partie'}
-        </button>
-      </form>
-    </div>
+        <form className="space-y-5" onSubmit={handleSubmit}>
+          <div className="space-y-2">
+            <Label htmlFor="room-username">Votre pseudo</Label>
+            <Input
+              type="text"
+              id="room-username"
+              value={userName}
+              onChange={(e) => {
+                setUserName(e.target.value);
+                checkSimilarity(e.target.value);
+              }}
+              autoComplete="nickname"
+              required
+            />
+          </div>
+          <Button
+            type="submit"
+            disabled={isSubmitting || !userName.trim()}
+            className="w-full"
+          >
+            {isSubmitting ? (
+              <>
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
+                Connexion en cours…
+              </>
+            ) : (
+              <>
+                Rejoindre la partie
+                <ArrowRight aria-hidden="true" />
+              </>
+            )}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }

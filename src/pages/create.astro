@@ -1,11 +1,19 @@
 ---
-import Layout from '../layouts/Layout.astro';
-import RoomCreator from '../components/rooms/RoomCreator';
+import Layout from '@layouts/Layout.astro';
+import RoomCreator from '@components/rooms/RoomCreator';
 ---
 
 <Layout title="Créer une partie">
-    <main>
-        <h1>Créer sa partie</h1>
-        <RoomCreator client:visible />
-    </main>
+	<main class="mx-auto w-full max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
+		<div class="mx-auto max-w-2xl">
+			<p class="text-sm font-semibold uppercase tracking-[0.18em] text-primary">À vous de jouer</p>
+			<h1 class="mt-3 font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+				Créer une partie
+			</h1>
+			<p class="mt-3 mb-8 text-base leading-7 text-muted-foreground">
+				Préparez un salon musical et invitez vos amis à vous rejoindre.
+			</p>
+			<RoomCreator client:visible />
+		</div>
+	</main>
 </Layout>
