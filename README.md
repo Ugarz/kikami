@@ -45,5 +45,23 @@ an existing `room_participants` table require a separate compatibility
 migration; do not force `drizzle-kit push`, which can delete participant data.
 
 The host selects at least one category when creating a room. Custom categories
-are shared across rooms, while each room keeps its own selection. The round
-duration is stored, but a game timer is not implemented yet.
+are shared across rooms, while each room keeps its own selection. The latest
+room created can be recovered from the home page in the same browser, provided
+its cookies have not been cleared. Room links and QR codes use the room code.
+Automatic home-page recovery applies to rooms created after this feature was
+introduced; older rooms can still be opened using their existing link or code.
+For local development, Astro listens on the local network and automatically
+uses a private IPv4 address in invitation links opened through localhost. The
+phone and development machine must be on the same network, and the port must
+be reachable. If several network interfaces are present, set
+`KIKAMI_NETWORK_HOST` to the desired private IPv4 address before starting Astro.
+Restart the development server if its network address changes.
+
+With at least two participants, the host can close invitations and begin
+preparation. Each participant privately enters a title and artist per category
+and can edit them until the host starts the game. Starting requires every
+participant to complete every category. Gameplay is not yet implemented: future
+rounds will ask for the title, artist, category and submitting player, with a
+progressive scoring system to be defined. Music service integration and audio
+previews are also planned. The legacy round-duration database column is retained
+for compatibility but is no longer used.

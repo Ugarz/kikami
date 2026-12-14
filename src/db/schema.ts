@@ -68,6 +68,19 @@ export const roomParticipants = sqliteTable("room_participants", {
   usernameRoomUnique: uniqueIndex("username_room_unique").on(table.roomId, table.userName),
 }));
 
+export const trackSubmissions = sqliteTable("track_submissions", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  participantId: text("participant_id").notNull()
+    .references(() => roomParticipants.id, { onDelete: "cascade" }),
+  categoryId: text("category_id").notNull()
+    .references(() => categories.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  artist: text("artist").notNull(),
+}, (table) => ({
+  participantCategoryUnique: uniqueIndex("submission_participant_category_unique")
+    .on(table.participantId, table.categoryId),
+}));
+
 // ============================================
 // 2. INDEXES (gérés via drizzle-kit ou migrations)
 // ============================================
@@ -118,4 +131,5 @@ export const schema = {
   customCategories,
   trackCache,
   roomParticipants,
+  trackSubmissions,
 };

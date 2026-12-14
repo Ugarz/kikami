@@ -1,14 +1,9 @@
 ---
-import GameLayout from '@layouts/GameLayout.astro';
-import RoomPage from '@components/rooms/RoomPage';
-
-const { id } = Astro.params;
+import { eq } from 'drizzle-orm';
+import { db, rooms } from '../../db';
 
 export const prerender = false;
----
 
-<GameLayout>
-	<main class="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 sm:py-12">
-		<RoomPage roomId={id} client:visible />
-	</main>
-</GameLayout>
+const [room] = await db.select({ code: rooms.code }).from(rooms).where(eq(rooms.id, Astro.params.id ?? ''));
+return Astro.redirect(room ? `/room/${room.code}` : '/join', 302);
+---

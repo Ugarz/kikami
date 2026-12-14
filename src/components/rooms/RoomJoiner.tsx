@@ -71,20 +71,6 @@ export default function RoomJoiner() {
       const data = await response.json();
 
       if (!response.ok) {
-        // Gérer l'erreur "déjà dans la room"
-        if (data.error === 'You are already in this room') {
-          if (data.participantId && data.isHost !== undefined && data.room) {
-            sessionStorage.setItem(`room_${data.room.id}_userName`, data.userName || userName);
-            sessionStorage.setItem(`room_${data.room.id}_isHost`, data.isHost ? 'true' : 'false');
-            sessionStorage.setItem(`room_${data.room.id}_participantId`, data.participantId);
-            sessionStorage.setItem(`room_${data.room.id}_clientId`, data.clientId || '');
-            setRoomUrl(data.room.url);
-            setIsHost(data.isHost);
-          } else {
-            setError(getRoomApiMessage(data.error, 'Impossible de rejoindre le salon.'));
-          }
-          return;
-        }
         // Gérer l'erreur "pseudo déjà pris"
         if (data.error === 'Username already taken in this room') {
           setError('Ce pseudo est déjà utilisé dans ce salon.');
@@ -96,11 +82,6 @@ export default function RoomJoiner() {
       setRoomUrl(data.room.url);
       setIsHost(data.isHost);
       
-      // Stocker les informations dans sessionStorage
-      sessionStorage.setItem(`room_${data.room.id}_userName`, data.userName);
-      sessionStorage.setItem(`room_${data.room.id}_isHost`, data.isHost ? 'true' : 'false');
-      sessionStorage.setItem(`room_${data.room.id}_participantId`, data.participantId || '');
-      sessionStorage.setItem(`room_${data.room.id}_clientId`, data.clientId || '');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
     } finally {

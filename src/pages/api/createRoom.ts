@@ -4,7 +4,7 @@ import { categories, customCategories, db, roomParticipants, rooms } from '../..
 import { PLAYER_MAX, PLAYER_MIN, ROOM_CODE_LENGTH } from '../../db/types';
 import { validateName, validateNewRoom } from '../../db/validators';
 import { categoryKey, DEFAULT_CATEGORIES, normalizeCategories } from '../../utils/categories';
-import { getClientIdCookie, getOrCreateClientId } from '../../utils/clientId';
+import { getIdentity, setLastRoom } from '../../utils/identity';
 
 export const prerender = false;
 
@@ -15,7 +15,8 @@ function generateRoomCode(): string {
   ).join('');
 }
 
-export async function POST({ request }: APIContext): Promise<Response> {
+export async function POST(context: APIContext): Promise<Response> {
+  const { request } = context;
   let body: unknown;
   try {
     body = await request.json();
@@ -33,7 +34,6 @@ export async function POST({ request }: APIContext): Promise<Response> {
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   const userName = typeof input.userName === 'string' ? input.userName.trim().toLowerCase() : '';
   const maxPlayers = input.maxPlayers;
-  const timeLimit = input.timeLimit;
   const selectedCategories = normalizeCategories(input.categories);
 
   if (!validateName(name).valid || !validateName(userName).valid) {
@@ -41,9 +41,6 @@ export async function POST({ request }: APIContext): Promise<Response> {
   }
   if (typeof maxPlayers !== 'number' || !Number.isInteger(maxPlayers) || maxPlayers < PLAYER_MIN || maxPlayers > PLAYER_MAX) {
     return Response.json({ error: `Number of players must be between ${PLAYER_MIN} and ${PLAYER_MAX}` }, { status: 400 });
-  }
-  if (typeof timeLimit !== 'number' || !Number.isInteger(timeLimit) || timeLimit < 10 || timeLimit > 300) {
-    return Response.json({ error: 'Round duration must be between 10 and 300 seconds' }, { status: 400 });
   }
   if (!selectedCategories) {
     return Response.json({ error: 'Select at least one valid category (maximum 50 characters each)' }, { status: 400 });
@@ -57,12 +54,13 @@ export async function POST({ request }: APIContext): Promise<Response> {
       [existingRoom] = await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.code, code));
     } while (existingRoom);
 
-    const validation = validateNewRoom({ code, name, maxPlayers, timeLimit });
+    const validation = validateNewRoom({ code, name, maxPlayers });
     if (!validation.valid) {
       return Response.json({ error: Object.values(validation.errors) }, { status: 400 });
     }
 
-    const [clientId, needsSetCookie] = getOrCreateClientId(request);
+    const clientId = await getIdentity(context, true);
+    if (!clientId) throw new Error('Failed to establish identity');
     const defaults = new Map(DEFAULT_CATEGORIES.map((label) => [categoryKey(label), label]));
     const result = await db.transaction(async (tx) => {
       const [room] = await tx.insert(rooms).values(validation.data).returning();
@@ -92,16 +90,15 @@ export async function POST({ request }: APIContext): Promise<Response> {
       return { room, participant };
     });
 
+    setLastRoom(context, result.room.id);
     return Response.json({
       success: true,
-      room: { ...result.room, url: `/game/${result.room.id}` },
+      room: { id: result.room.id, code: result.room.code, url: `/room/${result.room.code}` },
       participantId: result.participant.id,
       userName: result.participant.userName,
-      clientId,
       isHost: true,
     }, {
       status: 201,
-      headers: needsSetCookie ? { 'Set-Cookie': getClientIdCookie(clientId) } : undefined,
     });
   } catch (error) {
     console.error('Error creating room:', error);

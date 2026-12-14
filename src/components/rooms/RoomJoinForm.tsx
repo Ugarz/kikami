@@ -22,11 +22,12 @@ interface RoomInfo {
     id: string;
     name: string;
     maxPlayers: number | null;
+    status: string | null;
   };
   participants: { id: string; roomId: string; userName: string; isHost: boolean; joinedAt: string }[];
 }
 
-export default function RoomJoinForm({ roomId }: { roomId: string }) {
+export default function RoomJoinForm({ roomId, onJoin }: { roomId: string; onJoin: () => void }) {
   const [userName, setUserName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,19 +107,6 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
       const data = await response.json();
 
       if (!response.ok) {
-        // Gérer l'erreur "déjà dans la room"
-        if (data.error === 'You are already in this room') {
-          if (data.participantId && data.isHost !== undefined) {
-            sessionStorage.setItem(`room_${roomId}_userName`, data.userName || userName);
-            sessionStorage.setItem(`room_${roomId}_isHost`, data.isHost ? 'true' : 'false');
-            sessionStorage.setItem(`room_${roomId}_participantId`, data.participantId);
-            sessionStorage.setItem(`room_${roomId}_clientId`, data.clientId || '');
-            window.dispatchEvent(new Event('storage'));
-          } else {
-            setError(getRoomApiMessage(data.error, 'Impossible de rejoindre le salon.'));
-          }
-          return;
-        }
         // Gérer l'erreur "pseudo déjà pris"
         if (data.error === 'Username already taken in this room') {
           setError('Ce pseudo est déjà utilisé dans ce salon.');
@@ -127,12 +115,7 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
         throw new Error(getRoomApiMessage(data.error, 'Impossible de rejoindre le salon.'));
       }
 
-      // Succès : stocker les infos, RoomPage détectera le changement
-      sessionStorage.setItem(`room_${roomId}_userName`, data.userName || userName);
-      sessionStorage.setItem(`room_${roomId}_isHost`, data.isHost ? 'true' : 'false');
-      sessionStorage.setItem(`room_${roomId}_participantId`, data.participantId);
-      sessionStorage.setItem(`room_${roomId}_clientId`, data.clientId);
-      window.dispatchEvent(new Event('storage'));
+      onJoin();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
     } finally {
@@ -184,6 +167,12 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
         </CardFooter>
       </Card>
     );
+  }
+
+  if (roomInfo && roomInfo.room.status !== 'CREATION') {
+    return <Card><CardHeader><CardTitle>Inscriptions fermées</CardTitle>
+      <CardDescription>La préparation de cette partie a déjà commencé.</CardDescription></CardHeader>
+      <CardFooter><a href="/join" className={buttonVariants()}>Voir les autres salons</a></CardFooter></Card>;
   }
 
   if (isRoomFull && roomInfo) {

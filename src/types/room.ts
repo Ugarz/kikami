@@ -24,7 +24,6 @@ export type ApiRoom = {
 export type CreateRoomData = {
   name: string;
   maxPlayers: number;
-  timeLimit: number;
   userName: string;
   categories: string[];
 };

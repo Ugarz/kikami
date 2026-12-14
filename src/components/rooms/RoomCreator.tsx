@@ -22,7 +22,6 @@ export default function RoomCreator() {
   const [name, setName] = useState('');
   const [userName, setUserName] = useState('');
   const [maxPlayers, setMaxPlayers] = useState(4);
-  const [timeLimit, setTimeLimit] = useState(60);
   const [catalog, setCatalog] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [customLabel, setCustomLabel] = useState('');
@@ -92,7 +91,6 @@ export default function RoomCreator() {
           name,
           userName,
           maxPlayers,
-          timeLimit,
           categories: selected,
         }),
       });
@@ -102,11 +100,6 @@ export default function RoomCreator() {
       if (!response.ok) {
         throw new Error(getRoomApiMessage(data.error, 'Impossible de créer le salon.'));
       }
-
-      sessionStorage.setItem(`room_${data.room.id}_userName`, data.userName);
-      sessionStorage.setItem(`room_${data.room.id}_isHost`, 'true');
-      sessionStorage.setItem(`room_${data.room.id}_participantId`, data.participantId);
-      sessionStorage.setItem(`room_${data.room.id}_clientId`, data.clientId);
 
       setSuccess({
         roomCode: data.room.code,
@@ -207,18 +200,6 @@ export default function RoomCreator() {
                 max="10"
                 value={maxPlayers}
                 onChange={(e) => setMaxPlayers(Number(e.target.value))}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="timeLimit">Durée d’une manche (secondes)</Label>
-              <Input
-                type="number"
-                id="timeLimit"
-                name="timeLimit"
-                min="10"
-                max="300"
-                value={timeLimit}
-                onChange={(e) => setTimeLimit(Number(e.target.value))}
               />
             </div>
           </div>

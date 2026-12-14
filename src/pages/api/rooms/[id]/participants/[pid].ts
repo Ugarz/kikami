@@ -1,78 +1,33 @@
 import type { APIContext } from 'astro';
-import { db, roomParticipants, rooms } from '../../../../../db';
-import { eq, and } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { db, roomParticipants, rooms, trackSubmissions } from '../../../../../db';
+import { getIdentity } from '../../../../../utils/identity';
 
 export const prerender = false;
 
-// DELETE: Retirer un participant d'une room
-export async function DELETE({ params }: APIContext): Promise<Response> {
+export async function DELETE(context: APIContext): Promise<Response> {
   try {
-    const roomId = params.id as string;
-    const participantId = params.pid as string;
-
-    // Vérifier que la room existe
-    const [room] = await db
-      .select()
-      .from(rooms)
-      .where(eq(rooms.id, roomId));
-
-    if (!room) {
-      return new Response(
-        JSON.stringify({ error: 'Room not found' }),
-        { status: 404 }
-      );
-    }
-
-    // Vérifier que le participant existe
-    const [participant] = await db
-      .select()
-      .from(roomParticipants)
-      .where(
-        and(
-          eq(roomParticipants.id, participantId),
-          eq(roomParticipants.roomId, roomId)
-        )
-      );
-
-    if (!participant) {
-      return new Response(
-        JSON.stringify({ error: 'Participant not found' }),
-        { status: 404 }
-      );
-    }
-
-    // Ne pas permettre de retirer l'hôte
-    if (participant.isHost) {
-      return new Response(
-        JSON.stringify({ error: 'Cannot remove the host from the room' }),
-        { status: 400 }
-      );
-    }
-
-    // Supprimer le participant
-    await db
-      .delete(roomParticipants)
-      .where(eq(roomParticipants.id, participantId));
-
-    // Si c'était le dernier participant (à part l'hôte), ne pas supprimer la room
-    const remainingParticipants = await db
-      .select()
-      .from(roomParticipants)
-      .where(eq(roomParticipants.roomId, roomId));
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        message: 'Participant removed successfully',
-        remainingParticipants: remainingParticipants.length,
-      }),
-      { status: 200 }
-    );
+    const roomId = context.params.id ?? '';
+    const clientId = await getIdentity(context);
+    return await db.transaction(async (tx) => {
+      const [host] = clientId ? await tx.select().from(roomParticipants)
+        .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId), eq(roomParticipants.isHost, true))) : [];
+      if (!host) return Response.json({ error: 'Host access required' }, { status: 403 });
+      const [room] = await tx.select().from(rooms).where(eq(rooms.id, roomId));
+      if (room.status === 'PLAYING' || room.status === 'FINISHED') {
+        return Response.json({ error: 'Room is closed' }, { status: 409 });
+      }
+      const [participant] = await tx.select().from(roomParticipants).where(and(
+        eq(roomParticipants.id, context.params.pid ?? ''), eq(roomParticipants.roomId, roomId),
+      ));
+      if (!participant) return Response.json({ error: 'Participant not found' }, { status: 404 });
+      if (participant.isHost) return Response.json({ error: 'Cannot remove the host from the room' }, { status: 400 });
+      await tx.delete(trackSubmissions).where(eq(trackSubmissions.participantId, participant.id));
+      await tx.delete(roomParticipants).where(eq(roomParticipants.id, participant.id));
+      return Response.json({ success: true });
+    });
   } catch (error) {
     console.error('Error removing participant:', error);
-    return new Response(
-      JSON.stringify({ error: 'Failed to remove participant' }),
-      { status: 500 }
-    );
+    return Response.json({ error: 'Failed to remove participant' }, { status: 500 });
   }
 }

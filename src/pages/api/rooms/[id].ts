@@ -1,143 +1,87 @@
 import type { APIContext } from 'astro';
-import { categories, db, rooms, roomParticipants } from '../../../db';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
+import { categories, db, rooms, roomParticipants, trackSubmissions } from '../../../db';
+import { validateName } from '../../../db/validators';
+import { getIdentity } from '../../../utils/identity';
 
 export const prerender = false;
 
-// GET: Récupérer une room avec ses participants
-export async function GET({ params }: APIContext): Promise<Response> {
+export async function GET(context: APIContext): Promise<Response> {
   try {
-    const roomId = params.id as string;
+    const roomId = context.params.id ?? '';
+    const clientId = await getIdentity(context);
+    const [room] = await db.select().from(rooms).where(eq(rooms.id, roomId));
+    if (!room) return Response.json({ error: 'Room not found' }, { status: 404 });
 
-    // Récupérer la room
-    const [room] = await db
-      .select()
-      .from(rooms)
-      .where(eq(rooms.id, roomId));
-
-    if (!room) {
-      return new Response(
-        JSON.stringify({ error: 'Room not found' }),
-        { status: 404 }
-      );
-    }
-
-    // Récupérer les participants
-    const participants = await db
-      .select()
-      .from(roomParticipants)
-      .where(eq(roomParticipants.roomId, roomId))
-      .orderBy(roomParticipants.joinedAt);
-
-    const roomCategories = await db
-      .select()
-      .from(categories)
-      .where(eq(categories.roomId, roomId));
-
-    return new Response(
-      JSON.stringify({
-        room,
-        participants,
-        categories: roomCategories,
-      }),
-      { status: 200 }
-    );
+    const participants = await db.select({
+      id: roomParticipants.id, userName: roomParticipants.userName,
+      isHost: roomParticipants.isHost, joinedAt: roomParticipants.joinedAt,
+    }).from(roomParticipants).where(eq(roomParticipants.roomId, roomId)).orderBy(roomParticipants.joinedAt);
+    const roomCategories = await db.select().from(categories).where(eq(categories.roomId, roomId));
+    const [current] = clientId
+      ? await db.select({ id: roomParticipants.id, userName: roomParticipants.userName, isHost: roomParticipants.isHost })
+        .from(roomParticipants).where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId)))
+      : [];
+    const progressRows = participants.length
+      ? await db.select({ participantId: trackSubmissions.participantId, categoryId: trackSubmissions.categoryId })
+        .from(trackSubmissions).where(inArray(trackSubmissions.participantId, participants.map((p) => p.id)))
+      : [];
+    const validCategories = new Set(roomCategories.map((category) => category.id));
+    const progress = participants.map((participant) => ({
+      participantId: participant.id,
+      completed: progressRows.filter((submission) => submission.participantId === participant.id
+        && validCategories.has(submission.categoryId)).length,
+    }));
+    const submissions = current && room.status === 'SUBMISSION'
+      ? await db.select({
+        categoryId: trackSubmissions.categoryId, title: trackSubmissions.title, artist: trackSubmissions.artist,
+      }).from(trackSubmissions).where(eq(trackSubmissions.participantId, current.id))
+      : [];
+    return Response.json({
+      room: { id: room.id, code: room.code, name: room.name, maxPlayers: room.maxPlayers, status: room.status },
+      participants, categories: roomCategories, current: current ?? null, submissions, progress,
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Error fetching room:', error);
-    return new Response(
-      JSON.stringify({ error: 'Failed to fetch room' }),
-      { status: 500 }
-    );
+    return Response.json({ error: 'Failed to fetch room' }, { status: 500 });
   }
 }
 
-// DELETE: Supprimer une room (et tous ses participants via cascade)
-export async function DELETE({ params }: APIContext): Promise<Response> {
+export async function DELETE(context: APIContext): Promise<Response> {
   try {
-    const roomId = params.id as string;
-
-    // Vérifier que la room existe
-    const [room] = await db
-      .select()
-      .from(rooms)
-      .where(eq(rooms.id, roomId));
-
-    if (!room) {
-      return new Response(
-        JSON.stringify({ error: 'Room not found' }),
-        { status: 404 }
-      );
-    }
-
-    // Supprimer la room (les participants seront supprimés automatiquement via ON DELETE CASCADE)
-    await db.delete(rooms).where(eq(rooms.id, roomId));
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        message: 'Room deleted successfully',
-      }),
-      { status: 200 }
-    );
+    const roomId = context.params.id ?? '';
+    const clientId = await getIdentity(context);
+    return await db.transaction(async (tx) => {
+      const [host] = clientId ? await tx.select({ id: roomParticipants.id }).from(roomParticipants)
+        .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId), eq(roomParticipants.isHost, true))) : [];
+      if (!host) return Response.json({ error: 'Host access required' }, { status: 403 });
+      await tx.delete(rooms).where(eq(rooms.id, roomId));
+      return Response.json({ success: true });
+    });
   } catch (error) {
     console.error('Error deleting room:', error);
-    return new Response(
-      JSON.stringify({ error: 'Failed to delete room' }),
-      { status: 500 }
-    );
+    return Response.json({ error: 'Failed to delete room' }, { status: 500 });
   }
 }
 
-// PATCH: Modifier une room (nom uniquement pour l'instant)
-export async function PATCH({ params, request }: APIContext): Promise<Response> {
+export async function PATCH(context: APIContext): Promise<Response> {
   try {
-    const roomId = params.id as string;
-    const body = await request.json();
-    const newName = body.name as string;
-
-    if (!newName) {
-      return new Response(
-        JSON.stringify({ error: 'Room name is required' }),
-        { status: 400 }
-      );
-    }
-
-    // Vérifier que la room existe
-    const [existingRoom] = await db
-      .select()
-      .from(rooms)
-      .where(eq(rooms.id, roomId));
-
-    if (!existingRoom) {
-      return new Response(
-        JSON.stringify({ error: 'Room not found' }),
-        { status: 404 }
-      );
-    }
-
-    // Mettre à jour le nom
-    await db
-      .update(rooms)
-      .set({ name: newName })
-      .where(eq(rooms.id, roomId));
-
-    const [updatedRoom] = await db
-      .select()
-      .from(rooms)
-      .where(eq(rooms.id, roomId));
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        room: updatedRoom,
-      }),
-      { status: 200 }
-    );
+    const body: unknown = await context.request.json();
+    const name = body && typeof body === 'object' && 'name' in body && typeof body.name === 'string'
+      ? body.name.trim() : '';
+    if (!validateName(name).valid) return Response.json({ error: 'Room name is required' }, { status: 400 });
+    const roomId = context.params.id ?? '';
+    const clientId = await getIdentity(context);
+    return await db.transaction(async (tx) => {
+      const [host] = clientId ? await tx.select({ id: roomParticipants.id }).from(roomParticipants)
+        .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId), eq(roomParticipants.isHost, true))) : [];
+      if (!host) return Response.json({ error: 'Host access required' }, { status: 403 });
+      const [room] = await tx.update(rooms).set({ name }).where(eq(rooms.id, roomId)).returning();
+      return Response.json({ success: true, room: { id: room.id, name: room.name } });
+    });
   } catch (error) {
+    if (error instanceof SyntaxError) return Response.json({ error: 'Invalid request body' }, { status: 400 });
     console.error('Error updating room:', error);
-    return new Response(
-      JSON.stringify({ error: 'Failed to update room' }),
-      { status: 500 }
-    );
+    return Response.json({ error: 'Failed to update room' }, { status: 500 });
   }
 }

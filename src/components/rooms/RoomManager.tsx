@@ -26,22 +26,19 @@ import { Label } from '@components/components/ui/label';
 import { Skeleton } from '@components/components/ui/skeleton';
 import { getRoomApiMessage } from './roomApiMessages';
 import { displayCategoryLabel } from '../../utils/categories';
+import { QRCodeSVG } from 'qrcode.react';
+import TrackPreparation from './TrackPreparation';
 
 interface Room {
   id: string;
   code: string;
   name: string;
   maxPlayers: number | null;
-  timeLimit: number;
-  isAsync: boolean | null;
   status: string | null;
-  createdAt: string;
 }
 
 interface Participant {
   id: string;
-  roomId: string;
-  userId: string;
   userName: string;
   isHost: boolean;
   joinedAt: string;
@@ -51,55 +48,43 @@ interface RoomData {
   room: Room;
   participants: Participant[];
   categories: { id: string; label: string }[];
+  current: { id: string; userName: string; isHost: boolean } | null;
+  submissions: { categoryId: string; title: string; artist: string }[];
+  progress: { participantId: string; completed: number }[];
 }
 
 const roomStatusLabels: Record<string, string> = {
-  CREATION: 'En préparation',
+  CREATION: 'En attente',
   SUBMISSION: 'Choix des morceaux',
   PLAYING: 'En cours',
   FINISHED: 'Terminée',
 };
 
-export default function RoomManager({ roomId }: { roomId: string }) {
+export default function RoomManager({ roomId, invitationOrigin }: { roomId: string; invitationOrigin: string | null }) {
   const [roomData, setRoomData] = useState<RoomData | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingName, setEditingName] = useState<string>('');
-  const [isHost, setIsHost] = useState<boolean>(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [kicked, setKicked] = useState<boolean>(false);
-  const [shareUrl, setShareUrl] = useState('');
-
-  useEffect(() => {
-    setShareUrl(window.location.href);
-  }, []);
-
-  // Récupérer l'état d'hôte depuis sessionStorage
-  useEffect(() => {
-    const storedHostStatus = sessionStorage.getItem(`room_${roomId}_isHost`);
-    if (storedHostStatus === 'true') {
-      setIsHost(true);
-    }
-  }, [roomId]);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const isHost = Boolean(roomData?.current?.isHost);
 
   // Récupérer les données de la room
   useEffect(() => {
-    const fetchRoomData = async (isInitial: boolean = false) => {
+    const controller = new AbortController();
+    let fetching = false;
+    const fetchRoomData = async () => {
+      if (fetching) return;
+      fetching = true;
       try {
-        if (isInitial) {
-          setInitialLoading(true);
-        } else {
-          setRefreshing(true);
-        }
-        const response = await fetch(`/api/rooms/${roomId}`);
+        setRefreshing(true);
+        const response = await fetch(`/api/rooms/${roomId}`, { signal: controller.signal });
         
         if (!response.ok) {
           // Si la room n'existe plus (supprimée), rediriger
           if (response.status === 404) {
-            sessionStorage.removeItem(`room_${roomId}_userName`);
-            sessionStorage.removeItem(`room_${roomId}_isHost`);
-            sessionStorage.removeItem(`room_${roomId}_participantId`);
             window.location.href = '/';
             return;
           }
@@ -107,52 +92,54 @@ export default function RoomManager({ roomId }: { roomId: string }) {
           throw new Error(getRoomApiMessage(errorData.error, 'Impossible de charger le salon.'));
         }
 
-        const data = await response.json();
+        const data: RoomData = await response.json();
+        if (!data.current) {
+          setKicked(true);
+          setRoomData(null);
+          return;
+        }
         setRoomData(data);
         setError(null);
-        
-        // Vérifier si l'utilisateur actuel est l'hôte
-        const currentUserName = sessionStorage.getItem(`room_${roomId}_userName`);
-        if (currentUserName) {
-          // Vérifier si l'utilisateur est toujours dans la room
-          const isStillInRoom = data.participants.some(
-            (p: Participant) => p.userName === currentUserName
-          );
-          
-          if (!isStillInRoom) {
-            // L'utilisateur a été retiré de la room
-            sessionStorage.removeItem(`room_${roomId}_userName`);
-            sessionStorage.removeItem(`room_${roomId}_isHost`);
-            sessionStorage.removeItem(`room_${roomId}_participantId`);
-            // Ne pas recharger la page, juste afficher un message
-            setKicked(true);
-            setRoomData(null);
-            return;
-          }
-          
-          const hostParticipant = data.participants.find(
-            (p: Participant) => p.isHost && p.userName === currentUserName
-          );
-          if (hostParticipant) {
-            setIsHost(true);
-            sessionStorage.setItem(`room_${roomId}_isHost`, 'true');
-          }
-        }
       } catch (err) {
-        setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de charger le salon.'));
+        if (!controller.signal.aborted) {
+          setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de charger le salon.'));
+        }
       } finally {
-        setInitialLoading(false);
-        setRefreshing(false);
+        fetching = false;
+        if (!controller.signal.aborted) {
+          setInitialLoading(false);
+          setRefreshing(false);
+        }
       }
     };
 
     // Chargement initial
-    fetchRoomData(true);
+    void fetchRoomData();
     
     // Rafraîchir toutes les 5 secondes pour voir les nouveaux participants (sans affichage de chargement)
-    const interval = setInterval(() => fetchRoomData(false), 5000);
-    return () => clearInterval(interval);
-  }, [roomId]);
+    const interval = setInterval(() => void fetchRoomData(), 5000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
+  }, [roomId, refreshVersion]);
+
+  const handleStage = async (action: 'prepare' | 'start') => {
+    try {
+      setActionLoading(action);
+      setError(null);
+      const response = await fetch(`/api/rooms/${roomId}/stage`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(getRoomApiMessage(data.error, 'Impossible de changer l’étape.'));
+      setRefreshVersion((version) => version + 1);
+    } catch (err) {
+      setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de changer l’étape.'));
+    } finally {
+      setActionLoading(null);
+    }
+  };
 
   const handleDeleteRoom = async () => {
     if (!roomData || !isHost) return;
@@ -281,22 +268,13 @@ export default function RoomManager({ roomId }: { roomId: string }) {
             Rejoindre un autre salon
             <ArrowRight aria-hidden="true" />
           </a>
-          <Button
-            onClick={() => {
-              sessionStorage.removeItem(`room_${roomId}_userName`);
-              sessionStorage.removeItem(`room_${roomId}_isHost`);
-              sessionStorage.removeItem(`room_${roomId}_participantId`);
-              window.dispatchEvent(new Event('storage'));
-            }}
-          >
-            Rejoindre à nouveau
-          </Button>
+          <Button onClick={() => window.location.reload()}>Rejoindre à nouveau</Button>
         </CardFooter>
       </Card>
     );
   }
 
-  if (error) {
+  if (error && !roomData) {
     return (
       <div className="mx-auto max-w-4xl">
         <Alert variant="destructive">
@@ -327,9 +305,13 @@ export default function RoomManager({ roomId }: { roomId: string }) {
 
   const { room, participants, categories } = roomData;
   const playerLimit = room.maxPlayers ?? '∞';
+  const shareUrl = invitationOrigin ? `${invitationOrigin}/room/${room.code}` : '';
+  const allReady = participants.length >= 2 && categories.length > 0
+    && participants.every((participant) => roomData.progress.find((p) => p.participantId === participant.id)?.completed === categories.length);
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">
+      {error && <Alert variant="destructive"><AlertTitle>Action impossible</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -365,8 +347,10 @@ export default function RoomManager({ roomId }: { roomId: string }) {
           <div className="rounded-xl bg-muted/50 p-4">
             <p className="text-sm text-muted-foreground">Lien à partager</p>
             <p className="mt-1 break-all font-mono text-sm font-medium text-foreground">
-              {shareUrl || `/game/${roomId}`}
+              {shareUrl || 'Adresse réseau indisponible'}
             </p>
+            {shareUrl && <QRCodeSVG value={shareUrl} size={160} marginSize={2} title="QR code d’invitation" className="mt-3 max-w-full rounded bg-white" />}
+            {!shareUrl && <p className="mt-2 text-sm text-muted-foreground">Configurez une adresse réseau pour partager le salon par QR code.</p>}
           </div>
         </CardContent>
       </Card>
@@ -374,7 +358,6 @@ export default function RoomManager({ roomId }: { roomId: string }) {
       <Card>
         <CardHeader>
           <CardTitle>Catégories</CardTitle>
-          <CardDescription>Durée d’une manche : {room.timeLimit} secondes</CardDescription>
         </CardHeader>
         <CardContent>
           {categories.length === 0 ? (
@@ -388,6 +371,25 @@ export default function RoomManager({ roomId }: { roomId: string }) {
           )}
         </CardContent>
       </Card>
+
+      {room.status === 'CREATION' && isHost && (
+        <Card><CardHeader><CardTitle>Préparer la partie</CardTitle>
+          <CardDescription>Au moins deux joueurs sont nécessaires. Les inscriptions fermeront à cette étape.</CardDescription></CardHeader>
+          <CardFooter><Button onClick={() => void handleStage('prepare')} disabled={participants.length < 2 || actionLoading !== null}>Préparer la partie</Button></CardFooter>
+        </Card>
+      )}
+      {room.status === 'SUBMISSION' && (
+        <>
+          <TrackPreparation roomId={roomId} categories={categories} submissions={roomData.submissions}
+            onSaved={() => setRefreshVersion((version) => version + 1)} />
+          {isHost && <Card><CardHeader><CardTitle>Lancer la partie</CardTitle>
+            <CardDescription>Chaque joueur doit avoir enregistré un morceau pour chaque catégorie.</CardDescription></CardHeader>
+            <CardFooter><Button onClick={() => void handleStage('start')} disabled={!allReady || actionLoading !== null}>Lancer la partie</Button></CardFooter>
+          </Card>}
+        </>
+      )}
+      {room.status === 'PLAYING' && <Card><CardHeader><CardTitle>Partie lancée</CardTitle>
+        <CardDescription>Les manches seront disponibles prochainement.</CardDescription></CardHeader></Card>}
 
       {isHost && (
         <Card>
@@ -467,8 +469,11 @@ export default function RoomManager({ roomId }: { roomId: string }) {
                     </span>
                     <span className="font-medium">{participant.userName}</span>
                     {participant.isHost && <Badge variant="secondary">Hôte</Badge>}
+                    {room.status === 'SUBMISSION' && <span className="text-sm text-muted-foreground">
+                      {roomData.progress.find((p) => p.participantId === participant.id)?.completed ?? 0}/{categories.length}
+                    </span>}
                   </div>
-                  {isHost && !participant.isHost && (
+                  {isHost && !participant.isHost && (room.status === 'CREATION' || room.status === 'SUBMISSION') && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -491,7 +496,7 @@ export default function RoomManager({ roomId }: { roomId: string }) {
         <CardFooter className="border-t flex-col items-start gap-1">
           <p className="text-sm font-medium">Code à partager</p>
           <p className="font-mono text-lg font-semibold tracking-widest text-primary">{room.code}</p>
-          <p className="break-all text-xs text-muted-foreground">{shareUrl || `/game/${roomId}`}</p>
+          {shareUrl && <p className="break-all text-xs text-muted-foreground">{shareUrl}</p>}
         </CardFooter>
       </Card>
     </div>
