@@ -13,6 +13,7 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
   const [userName, setUserName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [similarWarning, setSimilarWarning] = useState<string | null>(null);
   const [roomInfo, setRoomInfo] = useState<RoomInfo | null>(null);
   const [loadingRoomInfo, setLoadingRoomInfo] = useState(true);
 
@@ -34,6 +35,28 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
     fetchRoomInfo();
   }, [roomId]);
 
+  // Vérification de similarité en temps réel
+  const checkSimilarity = async (username: string) => {
+    if (!username.trim() || !roomId) {
+      setSimilarWarning(null);
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/rooms/${roomId}/check-username?username=${encodeURIComponent(username)}`);
+      const data = await response.json();
+      
+      if (data.isSimilar) {
+        setSimilarWarning(data.message);
+      } else {
+        setSimilarWarning(null);
+      }
+    } catch (error) {
+      console.error('Error checking username similarity:', error);
+      setSimilarWarning(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -46,29 +69,38 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ userName }),
+        credentials: 'include',
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        // Si l'utilisateur est déjà dans la room, on peut continuer
-        if (data.participantId && data.isHost !== undefined) {
-          // Stocker les infos, RoomPage détectera le changement
-          sessionStorage.setItem(`room_${roomId}_userName`, userName);
-          sessionStorage.setItem(`room_${roomId}_isHost`, data.isHost ? 'true' : 'false');
-          sessionStorage.setItem(`room_${roomId}_participantId`, data.participantId);
-          // Déclencher un événement pour notifier RoomPage
-          window.dispatchEvent(new Event('storage'));
+        // Gérer l'erreur "déjà dans la room"
+        if (data.error === 'You are already in this room') {
+          if (data.participantId && data.isHost !== undefined) {
+            sessionStorage.setItem(`room_${roomId}_userName`, data.userName || userName);
+            sessionStorage.setItem(`room_${roomId}_isHost`, data.isHost ? 'true' : 'false');
+            sessionStorage.setItem(`room_${roomId}_participantId`, data.participantId);
+            sessionStorage.setItem(`room_${roomId}_clientId`, data.clientId || '');
+            window.dispatchEvent(new Event('storage'));
+          } else {
+            setError(data.error);
+          }
+          return;
+        }
+        // Gérer l'erreur "pseudo déjà pris"
+        if (data.error === 'Username already taken in this room') {
+          setError('Ce pseudo est déjà pris dans cette room');
           return;
         }
         throw new Error(data.error || 'Failed to join room');
       }
 
       // Succès : stocker les infos, RoomPage détectera le changement
-      sessionStorage.setItem(`room_${roomId}_userName`, userName);
+      sessionStorage.setItem(`room_${roomId}_userName`, data.userName || userName);
       sessionStorage.setItem(`room_${roomId}_isHost`, data.isHost ? 'true' : 'false');
       sessionStorage.setItem(`room_${roomId}_participantId`, data.participantId);
-      // Déclencher un événement pour notifier RoomPage
+      sessionStorage.setItem(`room_${roomId}_clientId`, data.clientId);
       window.dispatchEvent(new Event('storage'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
@@ -159,11 +191,27 @@ export default function RoomJoinForm({ roomId }: { roomId: string }) {
         </div>
       )}
 
+      {similarWarning && !error && (
+        <div style={{
+          color: '#ff9800',
+          background: '#fff3e0',
+          padding: '10px',
+          borderRadius: '6px',
+          marginBottom: '15px',
+          fontSize: '14px'
+        }}>
+          ⚠️ {similarWarning}
+        </div>
+      )}
+
       <form onSubmit={handleSubmit}>
         <input
           type="text"
           value={userName}
-          onChange={(e) => setUserName(e.target.value)}
+          onChange={(e) => {
+            setUserName(e.target.value);
+            checkSimilarity(e.target.value);
+          }}
           placeholder="Votre pseudo"
           required
           style={{

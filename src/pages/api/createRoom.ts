@@ -1,4 +1,4 @@
-import type { APIRoute } from 'astro';
+import type { APIContext } from 'astro';
 import { db, rooms } from '../../db';
 import { validateNewRoom } from '../../db/validators';
 import { ROOM_CODE_LENGTH } from '../../db/types';
@@ -15,12 +15,12 @@ function generateRoomCode(): string {
   return code;
 }
 
-export async function POST({ request }: APIRoute): Promise<Response> {
+export async function POST({ request }: APIContext): Promise<Response> {
   try {
     const body = await request.json();
     const name = body.name as string;
     const maxPlayers = Number(body.maxPlayers);
-    const timeLimit = Number(body.timeLimit);
+    // const timeLimit = Number(body.timeLimit);
 
     if (!name) {
       return new Response(

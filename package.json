@@ -12,28 +12,28 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/node": "^11.1.2",
-    "@astrojs/react": "^6.0.2",
+    "@astrojs/node": "^11.2.0",
+    "@astrojs/react": "^6.0.6",
     "@libsql/client": "^0.17.4",
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.4",
-    "astro": "^7.2.2",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "astro": "^7.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@eslint/css": "^1.4.0",
     "@eslint/js": "^10.0.1",
-    "@eslint/json": "^2.0.1",
-    "@typescript-eslint/parser": "^8.67.0",
+    "@eslint/json": "^2.1.2",
+    "@typescript-eslint/parser": "^8.75.0",
     "dotenv": "^17.4.2",
     "drizzle-kit": "1.0.0-rc.4",
     "drizzle-orm": "1.0.0-rc.4",
-    "eslint": "^10.8.1",
-    "eslint-plugin-astro": "^3.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-astro": "^3.2.3",
     "eslint-plugin-jsx-a11y": "^6.10.2",
-    "globals": "^17.11.0",
-    "tsx": "^4.23.12",
-    "typescript-eslint": "^8.67.0"
+    "globals": "^17.15.0",
+    "tsx": "^4.23.16",
+    "typescript-eslint": "^8.75.0"
   }
 }

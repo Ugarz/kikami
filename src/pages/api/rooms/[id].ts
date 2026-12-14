@@ -1,11 +1,11 @@
-import type { APIRoute } from 'astro';
+import type { APIContext } from 'astro';
 import { db, rooms, roomParticipants } from '../../../db';
 import { eq } from 'drizzle-orm';
 
 export const prerender = false;
 
 // GET: Récupérer une room avec ses participants
-export async function GET({ params }: APIRoute): Promise<Response> {
+export async function GET({ params }: APIContext): Promise<Response> {
   try {
     const roomId = params.id as string;
 
@@ -46,7 +46,7 @@ export async function GET({ params }: APIRoute): Promise<Response> {
 }
 
 // DELETE: Supprimer une room (et tous ses participants via cascade)
-export async function DELETE({ params }: APIRoute): Promise<Response> {
+export async function DELETE({ params }: APIContext): Promise<Response> {
   try {
     const roomId = params.id as string;
 
@@ -83,7 +83,7 @@ export async function DELETE({ params }: APIRoute): Promise<Response> {
 }
 
 // PATCH: Modifier une room (nom uniquement pour l'instant)
-export async function PATCH({ params, request }: APIRoute): Promise<Response> {
+export async function PATCH({ params, request }: APIContext): Promise<Response> {
   try {
     const roomId = params.id as string;
     const body = await request.json();

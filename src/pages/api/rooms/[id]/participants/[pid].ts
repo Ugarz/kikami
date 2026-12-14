@@ -1,11 +1,11 @@
-import type { APIRoute } from 'astro';
+import type { APIContext } from 'astro';
 import { db, roomParticipants, rooms } from '../../../../../db';
 import { eq, and } from 'drizzle-orm';
 
 export const prerender = false;
 
 // DELETE: Retirer un participant d'une room
-export async function DELETE({ params }: APIRoute): Promise<Response> {
+export async function DELETE({ params }: APIContext): Promise<Response> {
   try {
     const roomId = params.id as string;
     const participantId = params.pid as string;

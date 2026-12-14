@@ -2,6 +2,7 @@ import {
   sqliteTable,
   text,
   integer,
+  uniqueIndex
 } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 import { relations } from "drizzle-orm/_relations";
@@ -49,13 +50,17 @@ export const roomParticipants = sqliteTable("room_participants", {
   roomId: text("room_id")
     .notNull()
     .references(() => rooms.id, { onDelete: "cascade" }),
+  clientId: text("client_id").notNull(),
   userId: text("user_id").notNull(),
   userName: text("user_name").notNull(),
   isHost: integer("is_host", { mode: "boolean" }).default(false),
   joinedAt: integer("joined_at", { mode: "timestamp" }).default(
     sql`(strftime('%s', 'now'))`
   ),
-});
+}, (table) => ({
+  clientRoomUnique: uniqueIndex("client_room_unique").on(table.roomId, table.clientId),
+  usernameRoomUnique: uniqueIndex("username_room_unique").on(table.roomId, table.userName),
+}));
 
 // ============================================
 // 2. INDEXES (gérés via drizzle-kit ou migrations)
