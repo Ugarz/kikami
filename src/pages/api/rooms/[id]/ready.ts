@@ -20,9 +20,10 @@ export async function POST(context: APIContext): Promise<Response> {
       if (room?.status !== 'SUBMISSION') return Response.json({ error: 'Invalid room stage' }, { status: 409 });
       if (ready) {
         const roomCategories = await tx.select({ id: categories.id }).from(categories).where(eq(categories.roomId, roomId));
-        const mine = await tx.select({ categoryId: trackSubmissions.categoryId }).from(trackSubmissions)
+        const mine = await tx.select({ categoryId: trackSubmissions.categoryId, provider: trackSubmissions.provider,
+          providerTrackId: trackSubmissions.providerTrackId }).from(trackSubmissions)
           .where(eq(trackSubmissions.participantId, me.id));
-        const done = new Set(mine.map((s) => s.categoryId));
+        const done = new Set(mine.filter((s) => s.provider === 'itunes' && s.providerTrackId).map((s) => s.categoryId));
         if (!roomCategories.length || !roomCategories.every((c) => done.has(c.id))) {
           return Response.json({ error: 'All players must complete every category' }, { status: 409 });
         }

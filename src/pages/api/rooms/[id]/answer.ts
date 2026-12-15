@@ -5,6 +5,7 @@ import { validateName } from '../../../../db/validators';
 import { loadRound } from '../../../../utils/game';
 import { getIdentity } from '../../../../utils/identity';
 import { scoreAnswer } from '../../../../utils/scoring';
+import { notifyGame } from '../../../../utils/gameEvents';
 
 export const prerender = false;
 
@@ -25,7 +26,7 @@ export async function POST(context: APIContext): Promise<Response> {
     }
     const roomId = context.params.id ?? '';
     const clientId = await getIdentity(context);
-    return await db.transaction(async (tx) => {
+    const response = await db.transaction(async (tx) => {
       const [me] = clientId ? await tx.select({ id: roomParticipants.id }).from(roomParticipants)
         .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId))) : [];
       if (!me) return Response.json({ error: 'Participant access required' }, { status: 403 });
@@ -52,6 +53,8 @@ export async function POST(context: APIContext): Promise<Response> {
         .onConflictDoUpdate({ target: [roundAnswers.submissionId, roundAnswers.participantId], set: saved });
       return Response.json({ success: true });
     });
+    if (response.ok) notifyGame(roomId);
+    return response;
   } catch (error) {
     if (error instanceof SyntaxError) return Response.json({ error: 'Invalid request body' }, { status: 400 });
     console.error('Error saving answer:', error);

@@ -23,6 +23,14 @@ const roomApiMessages: Record<string, string> = {
   'All players must complete every category': 'Chaque personne doit renseigner un morceau pour chaque catégorie.',
   'A title and artist are required (maximum 100 characters)': 'Le titre et l’artiste sont obligatoires (100 caractères maximum).',
   'Failed to save track': 'Impossible d’enregistrer le morceau.',
+  'Select a valid music track': 'Sélectionnez un morceau dans les résultats.',
+  'Track title or artist is too long': 'Le titre ou l’artiste dépasse 100 caractères.',
+  'Music service unavailable': 'Le service musical est indisponible. Réessayez.',
+  'Music service rate limit reached': 'Le service musical a atteint sa limite de requêtes. Réessayez plus tard.',
+  'Invalid music service response': 'Le service musical a renvoyé une réponse invalide.',
+  'Preview unavailable': 'Cet extrait n’est pas disponible.',
+  'Preview time elapsed': 'Le temps de lecture de cet extrait est écoulé.',
+  'No preview for this older selection': 'Aucun extrait disponible pour cet ancien morceau.',
   'Failed to change room stage': 'Impossible de changer l’étape.',
   'Select at least one valid category (maximum 80 characters each)': 'Sélectionnez au moins une catégorie valide (80 caractères maximum par catégorie).',
   'Room name is required': 'Le nom du salon est obligatoire.',
@@ -56,4 +64,14 @@ export function getRoomApiMessage(error: unknown, fallback: string): string {
   }
 
   return roomApiMessages[error] ?? error;
+}
+
+export function getAudioPlaybackMessage(errorCode: number | null, supportsAac: boolean): string {
+  if (errorCode === 4 && !supportsAac) {
+    return 'Ce navigateur ne prend pas en charge les extraits iTunes. Ouvrez votre lien de reprise dans Firefox ou Chrome.';
+  }
+  if (errorCode === 2) return 'Impossible de télécharger cet extrait. Vérifiez votre connexion Internet.';
+  if (errorCode === 3) return 'Le navigateur ne peut pas décoder cet extrait.';
+  if (errorCode === 4) return 'Cet extrait est indisponible ou son format n’est pas pris en charge.';
+  return 'Impossible de lire cet extrait.';
 }

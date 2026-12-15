@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { shuffle } from '../../../../utils/game';
 import { categories, db, roomParticipants, rooms, trackSubmissions } from '../../../../db';
 import { getIdentity } from '../../../../utils/identity';
+import { notifyGame } from '../../../../utils/gameEvents';
 
 export const prerender = false;
 
@@ -15,7 +16,7 @@ export async function POST(context: APIContext): Promise<Response> {
     }
     const roomId = context.params.id ?? '';
     const clientId = await getIdentity(context);
-    return await db.transaction(async (tx) => {
+    const response = await db.transaction(async (tx) => {
       const [host] = clientId ? await tx.select({ id: roomParticipants.id }).from(roomParticipants)
         .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId), eq(roomParticipants.isHost, true))) : [];
       if (!host) return Response.json({ error: 'Host access required' }, { status: 403 });
@@ -34,8 +35,10 @@ export async function POST(context: APIContext): Promise<Response> {
         if (!roomCategories.length) return Response.json({ error: 'All players must complete every category' }, { status: 409 });
         const selections = await tx.select({
           participantId: trackSubmissions.participantId, categoryId: trackSubmissions.categoryId,
+          provider: trackSubmissions.provider, providerTrackId: trackSubmissions.providerTrackId,
         }).from(trackSubmissions).where(inArray(trackSubmissions.participantId, participants.map((p) => p.id)));
-        const completed = new Set(selections.map((selection) => `${selection.participantId}:${selection.categoryId}`));
+        const completed = new Set(selections.filter((selection) => selection.provider === 'itunes' && selection.providerTrackId)
+          .map((selection) => `${selection.participantId}:${selection.categoryId}`));
         if (!participants.every((p) => roomCategories.every((category) => completed.has(`${p.id}:${category.id}`)))) {
           return Response.json({ error: 'All players must complete every category' }, { status: 409 });
         }
@@ -49,6 +52,8 @@ export async function POST(context: APIContext): Promise<Response> {
       await tx.update(rooms).set({ status: 'SUBMISSION' }).where(eq(rooms.id, roomId));
       return Response.json({ success: true });
     });
+    if (response.ok && action === 'start') notifyGame(roomId);
+    return response;
   } catch (error) {
     if (error instanceof SyntaxError) return Response.json({ error: 'Invalid request body' }, { status: 400 });
     console.error('Error changing room stage:', error);

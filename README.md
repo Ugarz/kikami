@@ -8,18 +8,28 @@
 6. when the game is over we can see stats over the game and a podium.
 
 
-# Music identification
-1. first look in local SQLite database for music metadata
-    1. if we have information use it
-    2. if we don't have information, look in Spotify api for metadata and ISRC, then save it to local database.
-2. look for a 30s extract through spotify api
-3. use metadata for title, artist, cover, links, isrc
+# Music previews
 
+The server searches the iTunes catalogue and resolves previews at playback
+time. Set `ITUNES_COUNTRY` to an ISO 3166-1 alpha-2 country code to change the
+catalogue; it defaults to `FR`. Search and playback require network access.
+Unavailable previews and rate limits are reported to the user; there is no
+automatic provider fallback.
 
-# Third party services
-- [SonoVault](https://sonovault.now/isrc) in free tier (1,000 requests / month)
-- [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) to fetch muisc metadata
-- [MusicBrainz db dumps](https://metabrainz.org/datasets/postgres-dumps#musicbrainz) MusicBrainz provide databases dumps to use with a [musicbrainz-docker](https://github.com/metabrainz/musicbrainz-docker) Docker container
+Apple's [public Search API terms](https://performance-partners.apple.com/search-api)
+restrict previews to promotion and prohibit independent entertainment use.
+Use in this quiz requires an applicable separate authorization from Apple.
+Do not store or cache preview audio.
+
+Each participant selects a track and a 10–30 second preview per category.
+The host's browser plays the preview from the beginning of the round; the
+answer timer is separate. If the browser blocks autoplay, the host must enable
+sound before the preview deadline. Reloading or reconnecting does not restart
+the preview. Browser or operating system suspension can delay a client-side
+stop; media end boundaries and deadline checks also limit playback.
+The host browser must support AAC audio. Some embedded browsers, including
+the VS Code integrated browser, may not support it; use the room's resume link
+to continue in Firefox or Chrome instead.
 
 ## Frontend
 
@@ -58,10 +68,13 @@ be reachable. If several network interfaces are present, set
 Restart the development server if its network address changes.
 
 With at least two participants, the host can close invitations and begin
-preparation. Each participant privately enters a title and artist per category
-and can edit them until the host starts the game. Starting requires every
-participant to complete every category. Gameplay is not yet implemented: future
-rounds will ask for the title, artist, category and submitting player, with a
-progressive scoring system to be defined. Music service integration and audio
-previews are also planned. The legacy round-duration database column is retained
-for compatibility but is no longer used.
+preparation. Each participant privately selects a track per category and can
+edit it until the host starts the game. Starting requires every participant to
+complete every category. Tracks saved before media selection was introduced
+must be selected again; existing in-progress rounds remain playable but may
+have no preview. Each round asks for the title, artist, category and submitting
+player, then reveals the solution and scores.
+
+Apply new migrations to an existing compatible database with
+`pnpm drizzle-kit migrate` before starting the updated application. Back up
+important data first. The application does not apply migrations automatically.

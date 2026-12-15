@@ -6,6 +6,7 @@ import { Label } from '@components/components/ui/label';
 import { Badge } from '@components/components/ui/badge';
 import { NAME_MAX_LENGTH } from '../../db/types';
 import { getRoomApiMessage } from './roomApiMessages';
+import HostPlayer from './HostPlayer';
 
 interface Result {
   participantId: string;
@@ -63,43 +64,62 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
   const [savedForm, setSavedForm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [connected, setConnected] = useState(false);
   const round = useRef<number | undefined>(undefined);
+
+  const applyGame = useCallback((data: GameState) => {
+    if (data.status !== 'PLAYING') {
+      onFinished();
+      return;
+    }
+    if (data.round !== round.current) {
+      round.current = data.round;
+      const mine = data.answered ? data.myAnswer : undefined;
+      const initial = { title: mine?.title ?? '', artist: mine?.artist ?? '', categoryId: mine?.categoryId ?? '', ownerId: mine?.ownerId ?? '' };
+      setForm(initial);
+      setSavedForm(data.answered ? JSON.stringify(initial) : null);
+    }
+    setDeadline(Date.now() + (data.remainingMs ?? 0));
+    setGame(data);
+    setError(null);
+  }, [onFinished]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const response = await fetch(`/api/rooms/${roomId}/game`, { signal });
       const data: GameState & { error?: string } = await response.json();
       if (!response.ok) throw new Error(getRoomApiMessage(data.error, 'Impossible de charger la partie.'));
-      if (data.status !== 'PLAYING') {
-        onFinished();
-        return;
-      }
-      if (data.round !== round.current) {
-        round.current = data.round;
-        const mine = data.answered ? data.myAnswer : undefined;
-        const initial = { title: mine?.title ?? '', artist: mine?.artist ?? '', categoryId: mine?.categoryId ?? '', ownerId: mine?.ownerId ?? '' };
-        setForm(initial);
-        setSavedForm(data.answered ? JSON.stringify(initial) : null);
-      }
-      setDeadline(Date.now() + (data.remainingMs ?? 0));
-      setGame(data);
-      setError(null);
+      applyGame(data);
     } catch (err) {
       if (!signal?.aborted) setError(err instanceof Error ? err.message : 'Impossible de charger la partie.');
     }
-  }, [roomId, onFinished]);
+  }, [roomId, applyGame]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    const poll = setInterval(() => void load(controller.signal), 1500);
+    const source = new EventSource(`/api/rooms/${roomId}/events`);
+    source.addEventListener('game', (event) => {
+      try {
+        const data: GameState = JSON.parse((event as MessageEvent<string>).data);
+        setConnected(true);
+        applyGame(data);
+      } catch (error) {
+        console.error('Invalid game event:', error);
+        setConnected(false);
+        setError('Impossible de synchroniser la partie.');
+      }
+    });
+    const unavailable = () => {
+      setConnected(false);
+      setError('Connexion à la partie interrompue. Reconnexion…');
+    };
+    source.addEventListener('error', unavailable);
+    source.addEventListener('unavailable', unavailable);
     const tick = setInterval(() => setNow(Date.now()), 250);
     return () => {
-      controller.abort();
-      clearInterval(poll);
+      source.close();
       clearInterval(tick);
     };
-  }, [load]);
+  }, [roomId, applyGame]);
 
   const post = async (path: string, body: unknown = {}): Promise<boolean> => {
     setBusy(true);
@@ -120,7 +140,9 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
     }
   };
 
-  if (!game) return <Card><CardHeader><CardTitle>Chargement de la partie…</CardTitle></CardHeader></Card>;
+  if (!game) return <Card><CardHeader><CardTitle>Chargement de la partie…</CardTitle>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  </CardHeader></Card>;
 
   const categories = game.categories ?? [];
   const participants = game.participants ?? [];
@@ -136,6 +158,8 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
         <CardTitle>Tour {game.round} / {game.total}</CardTitle>
         {game.phase === 'answering' && <Badge variant="secondary" className="font-mono">{formatTime(remaining)}</Badge>}
       </div>
+      {isHost && connected && game.phase === 'answering' && game.round !== undefined
+        && <HostPlayer key={game.round} roomId={roomId} round={game.round} />}
     </CardHeader>
   );
   const errorText = error && <p role="alert" className="text-sm text-destructive">{error}</p>;

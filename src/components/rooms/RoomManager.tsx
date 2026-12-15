@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   ArrowRight,
   CircleAlert,
@@ -53,7 +53,8 @@ interface RoomData {
   participants: Participant[];
   categories: { id: string; label: string }[];
   current: { id: string; userName: string; isHost: boolean; resumeToken: string | null } | null;
-  submissions: { categoryId: string; title: string; artist: string }[];
+  submissions: { categoryId: string; title: string; artist: string; provider: 'itunes' | null;
+    providerTrackId: string | null; artworkUrl: string | null; previewSeconds: number }[];
   progress: { participantId: string; completed: number }[];
 }
 
@@ -82,6 +83,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [resumeCopied, setResumeCopied] = useState(false);
   const isHost = Boolean(roomData?.current?.isHost);
+  const handleGameFinished = useCallback(() => setRefreshVersion((version) => version + 1), []);
 
   // Récupérer les données de la room
   useEffect(() => {
@@ -375,7 +377,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
       <div className="mx-auto w-full max-w-2xl space-y-4">
         {errorAlert}
         {room.status === 'PLAYING'
-          ? <GameBoard roomId={roomId} isHost={isHost} onFinished={() => setRefreshVersion((version) => version + 1)} />
+          ? <GameBoard roomId={roomId} isHost={isHost} onFinished={handleGameFinished} />
           : (
             <>
               <Leaderboard roomId={roomId} />

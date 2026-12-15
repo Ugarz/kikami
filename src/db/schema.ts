@@ -2,7 +2,8 @@ import {
   sqliteTable,
   text,
   integer,
-  uniqueIndex
+  uniqueIndex,
+  check
 } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 import { relations } from "drizzle-orm/_relations";
@@ -81,9 +82,14 @@ export const trackSubmissions = sqliteTable("track_submissions", {
     .references(() => categories.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
   artist: text("artist").notNull(),
+  provider: text("provider").$type<"itunes">(),
+  providerTrackId: text("provider_track_id"),
+  artworkUrl: text("artwork_url"),
+  previewSeconds: integer("preview_seconds").notNull().default(30),
 }, (table) => ({
   participantCategoryUnique: uniqueIndex("submission_participant_category_unique")
     .on(table.participantId, table.categoryId),
+  previewDurationCheck: check("submission_preview_seconds_check", sql`${table.previewSeconds} BETWEEN 10 AND 30`),
 }));
 
 export const roundAnswers = sqliteTable("round_answers", {

@@ -27,6 +27,37 @@ class Browser {
   }
 }
 
+class GameEvents {
+  private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
+  private readonly decoder = new TextDecoder();
+  private buffer = '';
+
+  constructor(response: Response) {
+    assert.ok(response.body);
+    this.reader = response.body.getReader();
+  }
+
+  async next(): Promise<Record<string, unknown>> {
+    while (true) {
+      const end = this.buffer.indexOf('\n\n');
+      if (end >= 0) {
+        const event = this.buffer.slice(0, end);
+        this.buffer = this.buffer.slice(end + 2);
+        const data = event.split('\n').find((line) => line.startsWith('data: '));
+        if (event.includes('event: game') && data) return JSON.parse(data.slice(6));
+      } else {
+        const result = await this.reader.read();
+        assert.equal(result.done, false, 'Game stream ended unexpectedly');
+        this.buffer += this.decoder.decode(result.value, { stream: true });
+      }
+    }
+  }
+
+  async close() {
+    await this.reader.cancel();
+  }
+}
+
 test('anonymous room recovery, private preparation and launch', { skip: !baseUrl }, async () => {
   const host = new Browser();
   const player = new Browser();
@@ -84,32 +115,46 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     assert.equal((await player.request('/api/joinRoom', 'POST', { roomCode: room.code, userName: 'ignored' })).status, 200);
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
     assert.equal((await outsider.request(`${roomApi}/submissions`, 'PUT', {
-      categoryId: categoryIds[0], title: 'Forbidden', artist: 'Forbidden',
+      categoryId: categoryIds[0], provider: 'itunes', providerTrackId: '101',
     })).status, 403);
     assert.equal((await host.request(`${roomApi}/submissions`, 'PUT', {
-      categoryId: 'not-in-room', title: 'Title', artist: 'Artist',
+      categoryId: 'not-in-room', provider: 'itunes', providerTrackId: '101',
+    })).status, 404);
+    assert.equal((await outsider.request(`/api/media/search?roomId=${room.id}&q=test`)).status, 403);
+    response = await host.request(`/api/media/search?roomId=${room.id}&q=test`);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).tracks[0].provider, 'itunes');
+    assert.equal((await host.request(`/api/media/search?roomId=${room.id}&q=x`)).status, 400);
+    response = await host.request(`/api/media/search?roomId=${room.id}&q=empty`);
+    assert.deepEqual((await response.json()).tracks, []);
+    assert.equal((await host.request(`/api/media/search?roomId=${room.id}&q=limit`)).status, 429);
+    assert.equal((await host.request(`/api/media/search?roomId=${room.id}&q=invalid`)).status, 502);
+    assert.equal((await host.request(`${roomApi}/submissions`, 'PUT', {
+      categoryId: categoryIds[0], provider: 'itunes', providerTrackId: '999',
     })).status, 404);
 
     for (const categoryId of categoryIds) {
       assert.equal((await host.request(`${roomApi}/submissions`, 'PUT', {
-        categoryId, title: 'Host secret', artist: 'Host artist',
+        categoryId, provider: 'itunes', providerTrackId: '101', previewSeconds: 100,
       })).status, 200);
       assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
-        categoryId, title: 'Player secret', artist: 'Player artist',
+        categoryId, provider: 'itunes', providerTrackId: '102', previewSeconds: 1,
       })).status, 200);
     }
     response = await host.request(roomApi);
     state = await response.json();
     assert.equal(state.submissions.length, 2);
+    assert.equal(state.submissions[0].previewSeconds, 30);
     assert.equal(JSON.stringify(state).includes('Player secret'), false);
     response = await player.request(roomApi);
     state = await response.json();
     assert.equal(state.submissions.length, 2);
+    assert.equal(state.submissions[0].previewSeconds, 10);
     assert.equal(JSON.stringify(state).includes('Host secret'), false);
     response = await outsider.request(roomApi);
     assert.deepEqual((await response.json()).submissions, []);
     assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
-      categoryId: categoryIds[0], title: 'Changed', artist: 'Artist',
+      categoryId: categoryIds[0], provider: 'itunes', providerTrackId: '103',
     })).status, 200);
     assert.equal((await outsider.request(`${roomApi}/ready`, 'POST', { ready: true })).status, 403);
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
@@ -120,14 +165,14 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     state = await response.json();
     assert.ok(state.participants.every((participant: { isReady: boolean }) => participant.isReady));
     assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
-      categoryId: categoryIds[0], title: 'Changed again', artist: 'Artist',
+      categoryId: categoryIds[0], provider: 'itunes', providerTrackId: '102',
     })).status, 200);
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
     assert.equal((await player.request(`${roomApi}/ready`, 'POST', { ready: true })).status, 200);
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 200);
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
     assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
-      categoryId: categoryIds[0], title: 'Too late', artist: 'Artist',
+      categoryId: categoryIds[0], provider: 'itunes', providerTrackId: '101',
     })).status, 409);
     response = await player.request(roomApi);
     state = await response.json();
@@ -136,7 +181,22 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
 
     const gameApi = `${roomApi}/game`;
     assert.equal((await outsider.request(gameApi)).status, 403);
+    assert.equal((await outsider.request(`${roomApi}/events`)).status, 403);
     assert.equal((await outsider.request(`${roomApi}/leaderboard`)).status, 403);
+    assert.equal((await player.request(`/api/media/preview?roomId=${room.id}`)).status, 403);
+    const preview = await host.request(`/api/media/preview?roomId=${room.id}`);
+    assert.equal(preview.status, 200);
+    const playback = await preview.json();
+    assert.equal(playback.previewUrl, 'https://example.com/preview.m4a');
+    assert.ok(playback.durationSeconds >= 10 && playback.durationSeconds <= 30);
+    assert.equal('title' in playback, false);
+    const eventsResponse = await player.request(`${roomApi}/events`);
+    assert.equal(eventsResponse.status, 200);
+    assert.match(eventsResponse.headers.get('content-type') ?? '', /text\/event-stream/);
+    const events = new GameEvents(eventsResponse);
+    const firstEvent = await events.next();
+    assert.equal(firstEvent.phase, 'answering');
+    assert.equal('solution' in firstEvent, false);
     for (let turn = 1; turn <= 4; turn++) {
       const views = [await (await host.request(gameApi)).json(), await (await player.request(gameApi)).json()];
       assert.equal(views[0].round, turn);
@@ -163,6 +223,11 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
       assert.equal(saved.myAnswer.title, 'wrong');
       assert.equal((await player.request(`${roomApi}/close`, 'POST', {})).status, 403);
       assert.equal((await host.request(`${roomApi}/close`, 'POST', {})).status, 200);
+      if (turn === 1) {
+        let event = await events.next();
+        while (event.phase !== 'reveal') event = await events.next();
+        assert.ok(event.solution);
+      }
       assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', answer)).status, 409);
       const reveal = await (await host.request(gameApi)).json();
       assert.equal(reveal.phase, 'reveal');
@@ -171,6 +236,7 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
       assert.equal((await host.request(`${roomApi}/leaderboard`)).status, 409);
       assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 200);
     }
+    await events.close();
     assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 409);
     response = await player.request(`${roomApi}/leaderboard`);
     assert.equal(response.status, 200);

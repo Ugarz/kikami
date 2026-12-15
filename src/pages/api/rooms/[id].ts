@@ -28,23 +28,31 @@ export async function GET(context: APIContext): Promise<Response> {
       await db.update(roomParticipants).set({ resumeToken: current.resumeToken }).where(eq(roomParticipants.id, current.id));
     }
     const progressRows = participants.length
-      ? await db.select({ participantId: trackSubmissions.participantId, categoryId: trackSubmissions.categoryId })
+      ? await db.select({ participantId: trackSubmissions.participantId, categoryId: trackSubmissions.categoryId,
+        provider: trackSubmissions.provider, providerTrackId: trackSubmissions.providerTrackId })
         .from(trackSubmissions).where(inArray(trackSubmissions.participantId, participants.map((p) => p.id)))
       : [];
     const validCategories = new Set(roomCategories.map((category) => category.id));
     const progress = participants.map((participant) => ({
       participantId: participant.id,
       completed: progressRows.filter((submission) => submission.participantId === participant.id
-        && validCategories.has(submission.categoryId)).length,
+        && validCategories.has(submission.categoryId) && submission.provider === 'itunes' && submission.providerTrackId).length,
     }));
     const submissions = current && room.status === 'SUBMISSION'
       ? await db.select({
         categoryId: trackSubmissions.categoryId, title: trackSubmissions.title, artist: trackSubmissions.artist,
+        provider: trackSubmissions.provider, providerTrackId: trackSubmissions.providerTrackId,
+        artworkUrl: trackSubmissions.artworkUrl, previewSeconds: trackSubmissions.previewSeconds,
       }).from(trackSubmissions).where(eq(trackSubmissions.participantId, current.id))
       : [];
     return Response.json({
       room: { id: room.id, code: room.code, name: room.name, maxPlayers: room.maxPlayers, status: room.status, mode: room.mode },
-      participants, categories: roomCategories, current: current ?? null, submissions, progress,
+      participants: participants.map((participant) => ({
+        ...participant,
+        isReady: room.status === 'SUBMISSION'
+          ? participant.isReady && progress.find((entry) => entry.participantId === participant.id)?.completed === roomCategories.length
+          : participant.isReady,
+      })), categories: roomCategories, current: current ?? null, submissions, progress,
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Error fetching room:', error);
