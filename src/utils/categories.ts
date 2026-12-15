@@ -1,11 +1,22 @@
-import { LABEL_MAX_LENGTH } from '../db/types';
+import { LABEL_MAX_LENGTH, type RoomMode } from '../db/types';
 
-export const DEFAULT_CATEGORIES = [
-  'Songs for working out',
-  'Songs for sex',
-  'Know the artist, not the song',
-  'Know the song, not the artist',
+export const DEFAULT_CATEGORY_DEFS: { label: string; audience: RoomMode }[] = [
+  { label: 'Songs for working out', audience: 'kids' },
+  { label: 'Songs for sex', audience: 'adult' },
+  { label: 'Songs for a hike', audience: 'kids' },
+  { label: 'Know the artist, not the song', audience: 'kids' },
+  { label: 'Know the song, not the artist', audience: 'kids' },
 ];
+
+export const DEFAULT_CATEGORIES = DEFAULT_CATEGORY_DEFS.map((category) => category.label);
+
+export function isAllowedInMode(audience: RoomMode, mode: RoomMode): boolean {
+  return mode === 'adult' || audience === 'kids';
+}
+
+export function parseMode(value: unknown): RoomMode | null {
+  return value === undefined ? 'adult' : value === 'adult' || value === 'kids' ? value : null;
+}
 
 const defaultCategoryLabels: Record<string, string> = {
   'songs for working out': 'Une musique pour faire du sport',

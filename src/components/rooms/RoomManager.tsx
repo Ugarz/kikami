@@ -38,6 +38,7 @@ interface Room {
   name: string;
   maxPlayers: number | null;
   status: string | null;
+  mode: 'adult' | 'kids';
 }
 
 interface Participant {
@@ -482,6 +483,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
             </div>
             <div className="flex flex-wrap gap-2">
               <Badge variant="secondary">{room.status ? roomStatusLabels[room.status] ?? room.status : 'Statut inconnu'}</Badge>
+              <Badge variant="outline">{room.mode === 'kids' ? 'Mode enfants' : 'Mode adulte'}</Badge>
               {isHost && <Badge><ShieldCheck aria-hidden="true" />Hôte</Badge>}
             </div>
           </div>

@@ -43,7 +43,7 @@ export async function GET(context: APIContext): Promise<Response> {
       }).from(trackSubmissions).where(eq(trackSubmissions.participantId, current.id))
       : [];
     return Response.json({
-      room: { id: room.id, code: room.code, name: room.name, maxPlayers: room.maxPlayers, status: room.status },
+      room: { id: room.id, code: room.code, name: room.name, maxPlayers: room.maxPlayers, status: room.status, mode: room.mode },
       participants, categories: roomCategories, current: current ?? null, submissions, progress,
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

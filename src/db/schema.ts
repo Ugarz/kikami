@@ -6,7 +6,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 import { relations } from "drizzle-orm/_relations";
-import type { RoomStatus, TrackProvider } from "./types";
+import type { RoomMode, RoomStatus, TrackProvider } from "./types";
 
 // ============================================
 // 1. TABLES
@@ -22,6 +22,7 @@ export const rooms = sqliteTable("rooms", {
   roundOrder: text("round_order"),
   isAsync: integer("is_async", { mode: "boolean" }).default(false),
   status: text("status").$type<RoomStatus>().default("CREATION"),
+  mode: text("mode").$type<RoomMode>().notNull().default("adult"),
   createdAt: integer("created_at", { mode: "timestamp" }).default(
     sql`(strftime('%s', 'now'))`
   ),
@@ -38,6 +39,8 @@ export const categories = sqliteTable("categories", {
 export const customCategories = sqliteTable("custom_categories", {
   key: text("key").primaryKey(),
   label: text("label").notNull(),
+  // "kids" categories are available in every mode, "adult" ones only in adult rooms
+  audience: text("audience").$type<RoomMode>().notNull().default("adult"),
 });
 
 export const trackCache = sqliteTable("track_cache", {

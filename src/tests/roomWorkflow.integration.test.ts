@@ -212,3 +212,31 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     for (const id of createdIds) await host.request(`/api/rooms/${id}`, 'DELETE');
   }
 });
+
+test('kids rooms only offer and accept all-ages categories', { skip: !baseUrl }, async () => {
+  const host = new Browser();
+  const catalog = async (mode: string) => (await (await host.request(`/api/categories?mode=${mode}`)).json()).categories as string[];
+  assert.ok((await catalog('adult')).includes('Songs for sex'));
+  const kids = await catalog('kids');
+  assert.equal(kids.includes('Songs for sex'), false);
+  assert.ok(kids.length > 0);
+  assert.equal((await host.request('/api/categories?mode=teen')).status, 400);
+
+  const create = (mode: string, categories: string[]) => host.request('/api/createRoom', 'POST', {
+    name: 'Mode test', userName: 'host', maxPlayers: 4, mode, categories,
+  });
+  assert.equal((await create('kids', ['Songs for sex'])).status, 400);
+  assert.equal((await create('kids', [' songs FOR sex '])).status, 400);
+  assert.equal((await create('teen', ['Songs for a hike'])).status, 400);
+  const adultOnly = `Adult only ${Date.now()}`;
+  const adultRoom = await create('adult', [adultOnly, 'Songs for sex']);
+  assert.equal(adultRoom.status, 201);
+  const adultId = (await adultRoom.json()).room.id;
+  assert.equal((await create('kids', [adultOnly])).status, 400);
+  assert.equal((await catalog('kids')).includes(adultOnly), false);
+  const kidsRoom = await create('kids', ['Songs for a hike']);
+  assert.equal(kidsRoom.status, 201);
+  const kidsId = (await kidsRoom.json()).room.id;
+  assert.equal((await (await host.request(`/api/rooms/${kidsId}`)).json()).room.mode, 'kids');
+  for (const id of [adultId, kidsId]) await host.request(`/api/rooms/${id}`, 'DELETE');
+});

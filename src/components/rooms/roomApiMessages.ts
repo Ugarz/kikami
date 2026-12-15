@@ -7,6 +7,8 @@ const roomApiMessages: Record<string, string> = {
   [`Round duration must be between ${TIME_LIMIT_MIN} and ${TIME_LIMIT_MAX} seconds`]: `La durée d’un tour doit être comprise entre ${TIME_LIMIT_MIN} et ${TIME_LIMIT_MAX} secondes.`,
   'All players must be ready': 'Tous les joueurs doivent être prêts.',
   'Failed to update readiness': 'Impossible de mettre à jour votre statut.',
+  'Invalid room mode': 'Le mode de jeu est invalide.',
+  'Some categories are not available in this mode': 'Certaines catégories ne sont pas disponibles dans ce mode.',
   'Round closed': 'Ce tour est terminé.',
   'Already answered': 'Vous avez déjà répondu à ce tour.',
   'You cannot answer your own track': 'Vous ne pouvez pas répondre à votre propre morceau.',

@@ -5,6 +5,10 @@
 // Room Status
 export type RoomStatus = "CREATION" | "SUBMISSION" | "PLAYING" | "FINISHED";
 
+// Room mode: kids rooms only get categories suitable for all ages
+export type RoomMode = "adult" | "kids";
+export const ROOM_MODES: readonly RoomMode[] = ["adult", "kids"];
+
 // Music Providers
 export type TrackProvider = "spotify" | "deezer" | "itunes" | "sonovault" | "musicbrainz";
 
