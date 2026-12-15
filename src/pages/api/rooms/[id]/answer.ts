@@ -1,9 +1,8 @@
 import type { APIContext } from 'astro';
 import { and, eq } from 'drizzle-orm';
-import { categories, db, roomParticipants, roundAnswers, rooms, trackSubmissions } from '../../../../db';
+import { categories, db, roomParticipants, roundAnswers, rooms } from '../../../../db';
 import { validateName } from '../../../../db/validators';
 import { loadRound } from '../../../../utils/game';
-import { isValidGuess, remainingPairs } from '../../../../utils/pairs';
 import { getIdentity } from '../../../../utils/identity';
 import { scoreAnswer } from '../../../../utils/scoring';
 
@@ -38,25 +37,19 @@ export async function POST(context: APIContext): Promise<Response> {
       if (submission.participantId === me.id) {
         return Response.json({ error: 'You cannot answer your own track' }, { status: 403 });
       }
-      if (round.answers.some((answer) => answer.participantId === me.id)) {
-        return Response.json({ error: 'Already answered' }, { status: 409 });
-      }
       const roomCategories = await tx.select({ id: categories.id }).from(categories).where(eq(categories.roomId, roomId));
       const validCategory = categoryId && roomCategories.some((c) => c.id === categoryId) ? categoryId : null;
-      const validOwner = ownerId && round.participants.some((p) => p.id === ownerId) ? ownerId : null;
-      const all = await tx.select({
-        id: trackSubmissions.id, categoryId: trackSubmissions.categoryId, participantId: trackSubmissions.participantId,
-      }).from(trackSubmissions);
-      const pairs = remainingPairs(all.filter((t) => round.order.includes(t.id)), round.order, room.currentRound, me.id);
-      if (!isValidGuess(pairs, validCategory, validOwner)) return Response.json({ error: 'Invalid answer' }, { status: 400 });
+      const validOwner = ownerId && ownerId !== me.id && round.participants.some((p) => p.id === ownerId) ? ownerId : null;
+      if ((categoryId && !validCategory) || (ownerId && !validOwner)) {
+        return Response.json({ error: 'Invalid answer' }, { status: 400 });
+      }
       const points = scoreAnswer(
         { title, artist, categoryId: validCategory, ownerId: validOwner },
         { title: submission.title, artist: submission.artist, categoryId: submission.categoryId, ownerId: submission.participantId },
       );
-      await tx.insert(roundAnswers).values({
-        submissionId: submission.id, participantId: me.id, title, artist,
-        categoryId: validCategory, ownerId: validOwner, points,
-      });
+      const saved = { title, artist, categoryId: validCategory, ownerId: validOwner, points };
+      await tx.insert(roundAnswers).values({ submissionId: submission.id, participantId: me.id, ...saved })
+        .onConflictDoUpdate({ target: [roundAnswers.submissionId, roundAnswers.participantId], set: saved });
       return Response.json({ success: true });
     });
   } catch (error) {

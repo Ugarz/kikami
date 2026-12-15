@@ -5,7 +5,6 @@ import { Input } from '@components/components/ui/input';
 import { Label } from '@components/components/ui/label';
 import { Badge } from '@components/components/ui/badge';
 import { NAME_MAX_LENGTH } from '../../db/types';
-import { displayCategoryLabel } from '../../utils/categories';
 import { getRoomApiMessage } from './roomApiMessages';
 
 interface Result {
@@ -16,6 +15,13 @@ interface Result {
   categoryId: string | null;
   ownerId: string | null;
   points: number;
+}
+
+interface AnswerForm {
+  title: string;
+  artist: string;
+  categoryId: string | null;
+  ownerId: string | null;
 }
 
 interface GameState {
@@ -31,7 +37,8 @@ interface GameState {
   expected?: number;
   categories?: { id: string; label: string }[];
   participants?: { id: string; userName: string }[];
-  remaining?: { categoryId: string; ownerId: string }[];
+  myAnswer?: AnswerForm;
+  myId?: string;
   solution?: { title: string; artist: string; categoryId: string; ownerId: string };
   results?: Result[];
   isLast?: boolean;
@@ -53,6 +60,7 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
   const [deadline, setDeadline] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [form, setForm] = useState({ title: '', artist: '', categoryId: '', ownerId: '' });
+  const [savedForm, setSavedForm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const round = useRef<number | undefined>(undefined);
@@ -68,7 +76,10 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
       }
       if (data.round !== round.current) {
         round.current = data.round;
-        setForm({ title: '', artist: '', categoryId: '', ownerId: '' });
+        const mine = data.answered ? data.myAnswer : undefined;
+        const initial = { title: mine?.title ?? '', artist: mine?.artist ?? '', categoryId: mine?.categoryId ?? '', ownerId: mine?.ownerId ?? '' };
+        setForm(initial);
+        setSavedForm(data.answered ? JSON.stringify(initial) : null);
       }
       setDeadline(Date.now() + (data.remainingMs ?? 0));
       setGame(data);
@@ -90,7 +101,7 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
     };
   }, [load]);
 
-  const post = async (path: string, body: unknown = {}) => {
+  const post = async (path: string, body: unknown = {}): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
@@ -100,8 +111,10 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
       const data = await response.json();
       if (!response.ok) throw new Error(getRoomApiMessage(data.error, 'Action impossible.'));
       await load();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action impossible.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -113,7 +126,7 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
   const participants = game.participants ?? [];
   const label = (id: string | null) => {
     const category = categories.find((c) => c.id === id);
-    return category ? displayCategoryLabel(category.label) : '—';
+    return category ? category.label : '—';
   };
   const name = (id: string | null) => participants.find((p) => p.id === id)?.userName ?? '—';
   const remaining = Math.max(0, deadline - now);
@@ -128,33 +141,45 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
   const errorText = error && <p role="alert" className="text-sm text-destructive">{error}</p>;
 
   if (game.phase === 'answering') {
-    if (game.isOwner || game.answered) {
+    const everyoneAnswered = (game.answeredCount ?? 0) >= (game.expected ?? 0);
+    const closeControl = everyoneAnswered && (isHost
+      ? <Button onClick={() => void post('close')} disabled={busy}>Clôturer le tour</Button>
+      : <p className="text-sm text-muted-foreground">Tout le monde a répondu, en attente de l’hôte…</p>);
+    if (game.isOwner) {
       return (
         <Card>
           {header}
           <CardContent className="space-y-3">
-            {game.ownTrack ? (
+            {game.ownTrack && (
               <div className="rounded-xl bg-muted/50 p-4">
                 <p className="text-sm text-muted-foreground">Ce morceau est le vôtre</p>
                 <p className="font-heading text-xl font-semibold">{game.ownTrack.title}</p>
                 <p className="text-muted-foreground">{game.ownTrack.artist}</p>
                 <p className="mt-2 text-sm">{label(game.ownTrack.categoryId)}</p>
               </div>
-            ) : <p className="text-muted-foreground">Réponse enregistrée.</p>}
-            <p className="text-sm text-muted-foreground">En attente des autres joueurs…</p>
+            )}
+            <p className="text-sm text-muted-foreground">
+              {game.answeredCount ?? 0} / {game.expected ?? 0} réponses · en attente des autres joueurs…
+            </p>
+            {errorText}
           </CardContent>
+          {closeControl && <CardFooter>{closeControl}</CardFooter>}
         </Card>
       );
     }
-    const pairs = game.remaining ?? [];
-    const categoryOptions = categories.filter((c) => pairs.some((p) => p.categoryId === c.id
-      && (!form.ownerId || p.ownerId === form.ownerId)));
-    const ownerOptions = participants.filter((o) => pairs.some((p) => p.ownerId === o.id
-      && (!form.categoryId || p.categoryId === form.categoryId)));
+    const current = JSON.stringify(form);
+    const dirty = current !== savedForm;
+    const expired = remaining === 0;
+    const buttonLabel = busy ? 'Enregistrement…' : expired ? 'Temps écoulé' : !game.answered && savedForm === null ? 'Enregistrer'
+      : dirty ? 'Enregistrer les modifications' : '✓ Réponse enregistrée';
+    const save = async (event: React.FormEvent) => {
+      event.preventDefault();
+      if (await post('answer', form)) setSavedForm(JSON.stringify(form));
+    };
     return (
       <Card>
         {header}
-        <form onSubmit={(event) => { event.preventDefault(); void post('answer', form); }}>
+        <form onSubmit={(event) => void save(event)}>
           <CardContent className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -172,7 +197,7 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
                 <select id="answer-category" className={selectClass} value={form.categoryId}
                   onChange={(e) => setForm({ ...form, categoryId: e.target.value })}>
                   <option value="">Choisir…</option>
-                  {categoryOptions.map((c) => <option key={c.id} value={c.id}>{displayCategoryLabel(c.label)}</option>)}
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                 </select>
               </div>
               <div className="space-y-2">
@@ -180,14 +205,23 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
                 <select id="answer-owner" className={selectClass} value={form.ownerId}
                   onChange={(e) => setForm({ ...form, ownerId: e.target.value })}>
                   <option value="">Choisir…</option>
-                  {ownerOptions.map((p) => <option key={p.id} value={p.id}>{p.userName}</option>)}
+                  {participants.filter((p) => p.id !== game.myId).map((p) => <option key={p.id} value={p.id}>{p.userName}</option>)}
                 </select>
               </div>
             </div>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {expired ? 'Temps écoulé, réponse verrouillée.'
+                : savedForm !== null && !dirty ? 'Réponse enregistrée, modifiable jusqu’à la fin du temps.'
+                  : 'Pensez à enregistrer votre réponse.'}
+            </p>
             {errorText}
           </CardContent>
-          <CardFooter className="justify-end">
-            <Button type="submit" disabled={busy}>Valider</Button>
+          <CardFooter className="justify-between gap-3">
+            <Button type="submit" disabled={busy || expired || (savedForm !== null && !dirty)}
+              variant={savedForm !== null && !dirty ? 'secondary' : 'default'}>
+              {buttonLabel}
+            </Button>
+            {closeControl}
           </CardFooter>
         </form>
       </Card>

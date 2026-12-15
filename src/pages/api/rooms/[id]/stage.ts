@@ -42,7 +42,7 @@ export async function POST(context: APIContext): Promise<Response> {
         const order = shuffle((await tx.select({ id: trackSubmissions.id }).from(trackSubmissions)
           .where(inArray(trackSubmissions.participantId, participants.map((p) => p.id)))).map((s) => s.id));
         await tx.update(rooms).set({
-          status: 'PLAYING', currentRound: 0, roundStartedAt: Date.now(), roundOrder: JSON.stringify(order),
+          status: 'PLAYING', currentRound: 0, roundStartedAt: Date.now(), roundClosed: false, roundOrder: JSON.stringify(order),
         }).where(eq(rooms.id, roomId));
         return Response.json({ success: true });
       }

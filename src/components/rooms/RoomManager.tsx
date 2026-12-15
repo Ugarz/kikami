@@ -25,7 +25,6 @@ import { Input } from '@components/components/ui/input';
 import { Label } from '@components/components/ui/label';
 import { Skeleton } from '@components/components/ui/skeleton';
 import { getRoomApiMessage } from './roomApiMessages';
-import { displayCategoryLabel } from '../../utils/categories';
 import { QRCodeSVG } from 'qrcode.react';
 import TrackPreparation from './TrackPreparation';
 import GameBoard from './GameBoard';
@@ -500,7 +499,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
             <p className="mb-2 text-sm text-muted-foreground">Catégories</p>
             <ul className="flex flex-wrap gap-2">
               {categories.map((category) => (
-                <li key={category.id}><Badge variant="secondary">{displayCategoryLabel(category.label)}</Badge></li>
+                <li key={category.id}><Badge variant="secondary">{category.label}</Badge></li>
               ))}
             </ul>
           </CardContent>

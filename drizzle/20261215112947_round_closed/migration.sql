@@ -1,0 +1,1 @@
+ALTER TABLE `rooms` ADD `round_closed` integer DEFAULT false NOT NULL;

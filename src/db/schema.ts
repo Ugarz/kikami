@@ -19,6 +19,7 @@ export const rooms = sqliteTable("rooms", {
   timeLimit: integer("time_limit").notNull().default(120),
   currentRound: integer("current_round").notNull().default(-1),
   roundStartedAt: integer("round_started_at"),
+  roundClosed: integer("round_closed", { mode: "boolean" }).notNull().default(false),
   roundOrder: text("round_order"),
   isAsync: integer("is_async", { mode: "boolean" }).default(false),
   status: text("status").$type<RoomStatus>().default("CREATION"),
@@ -33,15 +34,11 @@ export const categories = sqliteTable("categories", {
   roomId: text("room_id")
     .notNull()
     .references(() => rooms.id, { onDelete: "cascade" }),
+  slug: text("slug").notNull(),
   label: text("label").notNull(),
-});
-
-export const customCategories = sqliteTable("custom_categories", {
-  key: text("key").primaryKey(),
-  label: text("label").notNull(),
-  // "kids" categories are available in every mode, "adult" ones only in adult rooms
-  audience: text("audience").$type<RoomMode>().notNull().default("adult"),
-});
+}, (table) => ({
+  roomSlugUnique: uniqueIndex("category_room_slug_unique").on(table.roomId, table.slug),
+}));
 
 export const trackCache = sqliteTable("track_cache", {
   id: text("id").primaryKey(),
@@ -151,7 +148,6 @@ export type NewRoomParticipant = typeof roomParticipants.$inferInsert;
 export const schema = {
   rooms,
   categories,
-  customCategories,
   trackCache,
   roomParticipants,
   trackSubmissions,

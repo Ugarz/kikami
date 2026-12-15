@@ -1,19 +1,29 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { displayCategoryLabel, normalizeCategories } from './categories';
+import { DEFAULT_CATEGORY_DEFS, isAllowedInMode, normalizeCategories, slugify } from './categories';
 
-test('displays existing default categories in French without changing custom labels', () => {
-  assert.equal(displayCategoryLabel('Songs for working out'), 'Une musique pour faire du sport');
-  assert.equal(displayCategoryLabel('  SONGS FOR A HIKE  '), 'Une musique pour une balade en nature');
-  assert.equal(displayCategoryLabel('My personal category'), 'My personal category');
+test('slugifies labels in French or English', () => {
+  assert.equal(slugify("Une musique d'été !"), 'une-musique-d-ete');
+  assert.equal(slugify('  Songs for a HIKE '), 'songs-for-a-hike');
+  assert.equal(slugify('???'), '');
 });
 
-test('normalizes and deduplicates selected categories', () => {
-  assert.deepEqual(normalizeCategories(['  Sport ', 'SPORT', 'Summer']), ['Sport', 'Summer']);
+test('default categories have unique slugs and only one is adult-only', () => {
+  const slugs = DEFAULT_CATEGORY_DEFS.map((category) => category.slug);
+  assert.equal(new Set(slugs).size, slugs.length);
+  const adult = DEFAULT_CATEGORY_DEFS.filter((category) => !isAllowedInMode(category.audience, 'kids'));
+  assert.deepEqual(adult.map((category) => category.slug), ['une-bonne-musique-pour-le-sexe']);
+});
+
+test('normalizes and deduplicates selected categories by slug', () => {
+  assert.deepEqual(
+    normalizeCategories([{ label: '  Sport ' }, { label: 'SPORT' }, { label: 'Été' }]),
+    [{ slug: 'sport', label: 'Sport' }, { slug: 'ete', label: 'Été' }],
+  );
 });
 
 test('rejects empty or invalid category selections', () => {
-  for (const value of [[], [' '], ['x'.repeat(51)], ['valid', 1], null]) {
+  for (const value of [[], [{ label: ' ' }], [{ label: 'x'.repeat(81) }], [{ label: '!!!' }], [{ label: 'ok' }, 1], ['text'], null]) {
     assert.equal(normalizeCategories(value), null);
   }
 });

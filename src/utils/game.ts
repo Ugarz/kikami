@@ -37,7 +37,7 @@ export async function loadRound(tx: Tx | typeof db, room: Room) {
   const expected = participants.filter((p) => p.id !== submission.participantId).length;
   const deadline = (room.roundStartedAt ?? 0) + room.timeLimit * 1000;
   const remainingMs = Math.max(0, deadline - Date.now());
-  const revealed = remainingMs === 0 || answers.length >= expected;
+  const revealed = remainingMs === 0 || room.roundClosed;
   return { order, submission, participants, answers, expected, remainingMs, revealed };
 }
 
@@ -49,6 +49,6 @@ export async function advanceRound(tx: Tx, roomId: string): Promise<'ok' | 'inva
   const last = room.currentRound + 1 >= round.order.length;
   await tx.update(rooms).set(last
     ? { status: 'FINISHED' }
-    : { currentRound: room.currentRound + 1, roundStartedAt: Date.now() }).where(eq(rooms.id, roomId));
+    : { currentRound: room.currentRound + 1, roundStartedAt: Date.now(), roundClosed: false }).where(eq(rooms.id, roomId));
   return 'ok';
 }

@@ -31,7 +31,7 @@ export const PLAYER_MAX = 20;
 
 // Longueur maximale pour les noms et labels
 export const NAME_MAX_LENGTH = 100;
-export const LABEL_MAX_LENGTH = 50;
+export const LABEL_MAX_LENGTH = 80;
 
 // Longueur maximale pour les URLs
 export const URL_MAX_LENGTH = 512;

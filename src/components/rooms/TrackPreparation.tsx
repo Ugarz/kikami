@@ -4,7 +4,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@comp
 import { Input } from '@components/components/ui/input';
 import { Label } from '@components/components/ui/label';
 import { NAME_MAX_LENGTH } from '../../db/types';
-import { displayCategoryLabel } from '../../utils/categories';
 import { getRoomApiMessage } from './roomApiMessages';
 
 type Selection = { categoryId: string; title: string; artist: string };
@@ -60,7 +59,7 @@ export default function TrackPreparation({ roomId, categories, submissions, onSa
               event.preventDefault();
               void save(category.id);
             }}>
-              <h3 className="font-semibold">{displayCategoryLabel(category.label)}</h3>
+              <h3 className="font-semibold">{category.label}</h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor={`title-${category.id}`}>Titre</Label>

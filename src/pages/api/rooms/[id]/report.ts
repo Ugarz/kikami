@@ -1,7 +1,8 @@
 import type { APIContext } from 'astro';
 import { and, eq, inArray } from 'drizzle-orm';
-import { categories, db, roomParticipants, rooms, trackSubmissions } from '../../../../db';
+import { categories, db, roomParticipants, roundAnswers, rooms, trackSubmissions } from '../../../../db';
 import { getIdentity } from '../../../../utils/identity';
+import { textMatches } from '../../../../utils/scoring';
 
 export const prerender = false;
 
@@ -19,16 +20,40 @@ export async function GET(context: APIContext): Promise<Response> {
     const roomCategories = await db.select({ id: categories.id, label: categories.label })
       .from(categories).where(eq(categories.roomId, roomId));
     const tracks = participants.length ? await db.select({
-      categoryId: trackSubmissions.categoryId, participantId: trackSubmissions.participantId,
+      id: trackSubmissions.id, categoryId: trackSubmissions.categoryId, participantId: trackSubmissions.participantId,
       title: trackSubmissions.title, artist: trackSubmissions.artist,
     }).from(trackSubmissions).where(inArray(trackSubmissions.participantId, participants.map((p) => p.id))) : [];
+    const answers = tracks.length ? await db.select().from(roundAnswers)
+      .where(inArray(roundAnswers.submissionId, tracks.map((track) => track.id))) : [];
     const names = new Map(participants.map((p) => [p.id, p.userName]));
+    const labels = new Map(roomCategories.map((category) => [category.id, category.label]));
     return Response.json({
-      categories: roomCategories.map((category) => ({
-        id: category.id, label: category.label,
-        tracks: tracks.filter((track) => track.categoryId === category.id).map((track) => ({
-          title: track.title, artist: track.artist, owner: names.get(track.participantId) ?? '',
-        })),
+      participants: participants.map((p) => p.userName),
+      tracks: tracks.map((track) => ({
+        id: track.id,
+        categoryId: track.categoryId,
+        category: labels.get(track.categoryId) ?? '',
+        title: track.title,
+        artist: track.artist,
+        owner: names.get(track.participantId) ?? '',
+        answers: participants.filter((p) => p.id !== track.participantId).map((p) => {
+          const answer = answers.find((a) => a.submissionId === track.id && a.participantId === p.id);
+          return {
+            player: p.userName,
+            answered: Boolean(answer),
+            title: answer?.title ?? '',
+            artist: answer?.artist ?? '',
+            category: answer?.categoryId ? labels.get(answer.categoryId) ?? '' : '',
+            owner: answer?.ownerId ? names.get(answer.ownerId) ?? '' : '',
+            correct: {
+              title: Boolean(answer) && textMatches(answer!.title, track.title),
+              artist: Boolean(answer) && textMatches(answer!.artist, track.artist),
+              category: answer?.categoryId === track.categoryId,
+              owner: answer?.ownerId === track.participantId,
+            },
+            points: answer?.points ?? 0,
+          };
+        }),
       })),
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

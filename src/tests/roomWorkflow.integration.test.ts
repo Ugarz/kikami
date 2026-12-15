@@ -35,7 +35,7 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
 
   async function createRoom(name: string) {
     const response = await host.request('/api/createRoom', 'POST', {
-      name, userName: 'host', maxPlayers: 4, categories: ['First category', 'Second category'],
+      name, userName: 'host', maxPlayers: 4, categories: [{ label: 'First category' }, { label: 'Second category' }],
     });
     assert.equal(response.status, 201);
     const data = await response.json();
@@ -150,14 +150,19 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
       assert.equal((await owner.request(`${roomApi}/answer`, 'POST', { title: 'x' })).status, 403);
       assert.equal((await player.request(`${roomApi}/next`, 'POST', {})).status, 403);
       assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 409);
-      const options = (await (await guesser.request(gameApi)).json()).remaining as { categoryId: string; ownerId: string }[];
-      assert.ok(options.length <= 4 - turn + 1);
-      const unavailable = categoryIds.find((id) => !options.some((option) => option.categoryId === id));
-      if (unavailable) {
-        assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', { categoryId: unavailable })).status, 400);
-      }
-      const answer = { title: 'wrong', artist: 'wrong', categoryId: options[0].categoryId, ownerId: null };
+      const guesserView = await (await guesser.request(gameApi)).json();
+      assert.deepEqual(guesserView.categories.map((c: { id: string }) => c.id).sort(), [...categoryIds].sort());
+      assert.equal(guesserView.answered, false);
+      assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', { categoryId: 'not-in-room' })).status, 400);
+      assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', { ownerId: guesserView.myId })).status, 400);
+      assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', { title: 'first', categoryId: categoryIds[1] })).status, 200);
+      const answer = { title: 'wrong', artist: 'wrong', categoryId: categoryIds[0], ownerId: null };
       assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', answer)).status, 200);
+      const saved = await (await guesser.request(gameApi)).json();
+      assert.equal(saved.phase, 'answering');
+      assert.equal(saved.myAnswer.title, 'wrong');
+      assert.equal((await player.request(`${roomApi}/close`, 'POST', {})).status, 403);
+      assert.equal((await host.request(`${roomApi}/close`, 'POST', {})).status, 200);
       assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', answer)).status, 409);
       const reveal = await (await host.request(gameApi)).json();
       assert.equal(reveal.phase, 'reveal');
@@ -174,17 +179,15 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     assert.ok(board.scores[0].points >= board.scores[1].points);
     assert.equal((await outsider.request(`${roomApi}/report`)).status, 403);
     const report = await (await player.request(`${roomApi}/report`)).json();
-    assert.equal(report.categories.length, 2);
-    assert.ok(report.categories.every((category: { tracks: unknown[] }) => category.tracks.length === 2));
-
-    response = await host.request(roomApi);
-    const token: string = (await response.json()).current.resumeToken;
-    assert.equal(token.length, 64);
-    const returning = new Browser();
-    response = await returning.request(`/resume/${token}`);
-    assert.equal(response.status, 302);
-    assert.equal((await (await returning.request(roomApi)).json()).current.isHost, true);
-    assert.equal((await outsider.request('/resume/bad-token')).headers.get('location'), '/join');
+    assert.deepEqual([...report.participants].sort(), ['host', 'player']);
+    assert.equal(report.tracks.length, 4);
+    for (const track of report.tracks) {
+      assert.equal(track.answers.length, 1);
+      assert.notEqual(track.answers[0].player, track.owner);
+      assert.equal(track.answers[0].answered, true);
+      assert.equal(track.answers[0].title, 'wrong');
+      assert.equal(track.answers[0].correct.title, false);
+    }
 
     const lastRoom = await createRoom('Last room');
     const lastApi = `/api/rooms/${lastRoom.id}`;
@@ -215,26 +218,29 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
 
 test('kids rooms only offer and accept all-ages categories', { skip: !baseUrl }, async () => {
   const host = new Browser();
-  const catalog = async (mode: string) => (await (await host.request(`/api/categories?mode=${mode}`)).json()).categories as string[];
-  assert.ok((await catalog('adult')).includes('Songs for sex'));
+  const adultSlug = 'une-bonne-musique-pour-le-sexe';
+  const catalog = async (mode: string) =>
+    (await (await host.request(`/api/categories?mode=${mode}`)).json()).categories as { slug: string; label: string }[];
+  assert.ok((await catalog('adult')).some((category) => category.slug === adultSlug));
   const kids = await catalog('kids');
-  assert.equal(kids.includes('Songs for sex'), false);
+  assert.equal(kids.some((category) => category.slug === adultSlug), false);
   assert.ok(kids.length > 0);
   assert.equal((await host.request('/api/categories?mode=teen')).status, 400);
 
-  const create = (mode: string, categories: string[]) => host.request('/api/createRoom', 'POST', {
-    name: 'Mode test', userName: 'host', maxPlayers: 4, mode, categories,
+  const adultLabel = (await catalog('adult')).find((category) => category.slug === adultSlug)!.label;
+  const create = (mode: string, labels: string[]) => host.request('/api/createRoom', 'POST', {
+    name: 'Mode test', userName: 'host', maxPlayers: 4, mode, categories: labels.map((label) => ({ label })),
   });
-  assert.equal((await create('kids', ['Songs for sex'])).status, 400);
-  assert.equal((await create('kids', [' songs FOR sex '])).status, 400);
-  assert.equal((await create('teen', ['Songs for a hike'])).status, 400);
-  const adultOnly = `Adult only ${Date.now()}`;
-  const adultRoom = await create('adult', [adultOnly, 'Songs for sex']);
+  assert.equal((await create('kids', [adultLabel])).status, 400);
+  assert.equal((await create('kids', [` ${adultLabel.toUpperCase()} `])).status, 400);
+  assert.equal((await create('teen', [kids[0].label])).status, 400);
+  const adultRoom = await create('adult', ['Ma catégorie perso', adultLabel]);
   assert.equal(adultRoom.status, 201);
   const adultId = (await adultRoom.json()).room.id;
-  assert.equal((await create('kids', [adultOnly])).status, 400);
-  assert.equal((await catalog('kids')).includes(adultOnly), false);
-  const kidsRoom = await create('kids', ['Songs for a hike']);
+  const adultState = await (await host.request(`/api/rooms/${adultId}`)).json();
+  assert.deepEqual(adultState.categories.map((category: { slug: string }) => category.slug).sort(), ['ma-categorie-perso', adultSlug]);
+  assert.equal((await catalog('adult')).some((category) => category.slug === 'ma-categorie-perso'), false);
+  const kidsRoom = await create('kids', [kids[0].label]);
   assert.equal(kidsRoom.status, 201);
   const kidsId = (await kidsRoom.json()).room.id;
   assert.equal((await (await host.request(`/api/rooms/${kidsId}`)).json()).room.mode, 'kids');

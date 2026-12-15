@@ -15,7 +15,7 @@ import {
 import { Input } from '@components/components/ui/input';
 import { Label } from '@components/components/ui/label';
 import { getRoomApiMessage } from './roomApiMessages';
-import { categoryKey, displayCategoryLabel } from '../../utils/categories';
+import { slugify, type CategoryInput } from '../../utils/categories';
 import { LABEL_MAX_LENGTH, NAME_MAX_LENGTH, type RoomMode } from '../../db/types';
 
 export default function RoomCreator() {
@@ -24,7 +24,8 @@ export default function RoomCreator() {
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [timeLimit, setTimeLimit] = useState(120);
   const [mode, setMode] = useState<RoomMode>('adult');
-  const [catalog, setCatalog] = useState<string[]>([]);
+  const [catalog, setCatalog] = useState<CategoryInput[]>([]);
+  const [customs, setCustoms] = useState<CategoryInput[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [customLabel, setCustomLabel] = useState('');
   const [categoryError, setCategoryError] = useState<string | null>(null);
@@ -44,11 +45,12 @@ export default function RoomCreator() {
         const response = await fetch(`/api/categories?mode=${mode}`, { signal: controller.signal });
         if (!response.ok) throw new Error('Impossible de charger les catégories.');
         const data = await response.json();
-        if (!Array.isArray(data.categories) || !data.categories.every((item: unknown) => typeof item === 'string')) {
-          throw new Error('Le catalogue des catégories est invalide.');
-        }
+        const valid = Array.isArray(data.categories) && data.categories.every(
+          (item: CategoryInput) => typeof item?.slug === 'string' && typeof item?.label === 'string');
+        if (!valid) throw new Error('Le catalogue des catégories est invalide.');
+        const slugs = new Set<string>([...data.categories.map((item: CategoryInput) => item.slug), ...customs.map((item) => item.slug)]);
         setCatalog(data.categories);
-        setSelected((items) => items.filter((item) => data.categories.includes(item)));
+        setSelected((items) => items.filter((item) => slugs.has(item)));
       } catch (err) {
         if (!controller.signal.aborted) {
           setCatalogError(err instanceof Error && !(err instanceof TypeError) && !(err instanceof SyntaxError)
@@ -68,12 +70,15 @@ export default function RoomCreator() {
       setCategoryError(`Saisissez une catégorie de ${LABEL_MAX_LENGTH} caractères maximum.`);
       return;
     }
-    const existing = catalog.find((item) => categoryKey(item) === categoryKey(label)
-      || categoryKey(displayCategoryLabel(item)) === categoryKey(label));
-    const selectedLabel = existing ?? label;
-    if (!existing) setCatalog((items) => [...items, label]);
-    setSelected((items) => items.some((item) => categoryKey(item) === categoryKey(selectedLabel))
-      ? items : [...items, selectedLabel]);
+    const slug = slugify(label);
+    if (!slug) {
+      setCategoryError('Saisissez une catégorie contenant des lettres ou des chiffres.');
+      return;
+    }
+    if (!catalog.some((item) => item.slug === slug) && !customs.some((item) => item.slug === slug)) {
+      setCustoms((items) => [...items, { slug, label }]);
+    }
+    setSelected((items) => items.includes(slug) ? items : [...items, slug]);
     setCustomLabel('');
     setCategoryError(null);
   };
@@ -96,7 +101,7 @@ export default function RoomCreator() {
           maxPlayers,
           timeLimit,
           mode,
-          categories: selected,
+          categories: [...catalog, ...customs].filter((item) => selected.includes(item.slug)),
         }),
       });
 
@@ -240,22 +245,22 @@ export default function RoomCreator() {
           <fieldset className="space-y-3" disabled={loadingCatalog || Boolean(catalogError) || isSubmitting}>
             <legend className="text-sm font-medium">Catégories</legend>
             <p className="text-sm text-muted-foreground" id="category-help">
-              Choisissez au moins une catégorie. Vos catégories personnalisées seront accessibles aux salons du même mode (les catégories créées en mode enfants sont disponibles dans les deux modes).
+              Choisissez au moins une catégorie. Les catégories personnalisées ne servent que pour ce salon.
             </p>
             {loadingCatalog ? (
               <p className="text-sm text-muted-foreground">Chargement des catégories…</p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2" aria-describedby="category-help">
-                {catalog.map((label) => (
-                  <label key={categoryKey(label)} className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm">
+                {[...catalog, ...customs].map(({ slug, label }) => (
+                  <label key={slug} className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm">
                     <input
                       type="checkbox"
                       className="mt-1 accent-primary"
-                      checked={selected.includes(label)}
+                      checked={selected.includes(slug)}
                       onChange={(e) => setSelected((items) => e.target.checked
-                        ? [...items, label] : items.filter((item) => item !== label))}
+                        ? [...items, slug] : items.filter((item) => item !== slug))}
                     />
-                    <span>{displayCategoryLabel(label)}</span>
+                    <span>{label}</span>
                   </label>
                 ))}
               </div>
@@ -285,6 +290,9 @@ export default function RoomCreator() {
                   Ajouter
                 </Button>
               </div>
+              {slugify(customLabel) && (
+                <p className="text-xs text-muted-foreground">Identifiant : {slugify(customLabel)}</p>
+              )}
               {categoryError && <p id="category-error" role="alert" className="text-sm text-destructive">{categoryError}</p>}
             </div>
           </fieldset>

@@ -1,9 +1,9 @@
 import type { APIContext } from 'astro';
 import { eq } from 'drizzle-orm';
-import { categories, customCategories, db, roomParticipants, rooms } from '../../db';
+import { categories, db, roomParticipants, rooms } from '../../db';
 import { PLAYER_MAX, PLAYER_MIN, ROOM_CODE_LENGTH, TIME_LIMIT_DEFAULT, TIME_LIMIT_MAX, TIME_LIMIT_MIN } from '../../db/types';
 import { validateName, validateNewRoom } from '../../db/validators';
-import { categoryKey, DEFAULT_CATEGORY_DEFS, isAllowedInMode, normalizeCategories, parseMode } from '../../utils/categories';
+import { DEFAULT_CATEGORY_DEFS, isAllowedInMode, normalizeCategories, parseMode } from '../../utils/categories';
 import { getIdentity, setLastRoom } from '../../utils/identity';
 
 export const prerender = false;
@@ -51,14 +51,13 @@ export async function POST(context: APIContext): Promise<Response> {
     return Response.json({ error: `Round duration must be between ${TIME_LIMIT_MIN} and ${TIME_LIMIT_MAX} seconds` }, { status: 400 });
   }
   if (!selectedCategories) {
-    return Response.json({ error: 'Select at least one valid category (maximum 50 characters each)' }, { status: 400 });
+    return Response.json({ error: 'Select at least one valid category (maximum 80 characters each)' }, { status: 400 });
   }
 
-  const defaults = new Map(DEFAULT_CATEGORY_DEFS.map((category) => [categoryKey(category.label), category]));
-  const knownCustom = new Map((await db.select().from(customCategories)).map((category) => [category.key, category]));
-  const blocked = selectedCategories.some((label) => {
-    const known = defaults.get(categoryKey(label)) ?? knownCustom.get(categoryKey(label));
-    return known ? !isAllowedInMode(known.audience, mode) : false;
+  const defaults = new Map(DEFAULT_CATEGORY_DEFS.map((category) => [category.slug, category]));
+  const blocked = selectedCategories.some((category) => {
+    const preset = defaults.get(category.slug);
+    return preset ? !isAllowedInMode(preset.audience, mode) : false;
   });
   if (blocked) {
     return Response.json({ error: 'Some categories are not available in this mode' }, { status: 400 });
@@ -81,21 +80,9 @@ export async function POST(context: APIContext): Promise<Response> {
     if (!clientId) throw new Error('Failed to establish identity');
     const result = await db.transaction(async (tx) => {
       const [room] = await tx.insert(rooms).values({ ...validation.data, timeLimit, mode }).returning();
-      const labels: string[] = [];
-      for (const label of selectedCategories) {
-        const key = categoryKey(label);
-        const defaultLabel = defaults.get(key)?.label;
-        if (defaultLabel) {
-          labels.push(defaultLabel);
-        } else {
-          await tx.insert(customCategories).values({ key, label, audience: mode }).onConflictDoNothing();
-          const [saved] = await tx.select().from(customCategories).where(eq(customCategories.key, key));
-          if (!saved) throw new Error('Failed to save category');
-          labels.push(saved.label);
-        }
-      }
-      for (const label of labels) {
-        await tx.insert(categories).values({ roomId: room.id, label });
+      for (const category of selectedCategories) {
+        const preset = defaults.get(category.slug);
+        await tx.insert(categories).values({ roomId: room.id, slug: category.slug, label: preset?.label ?? category.label });
       }
       const [participant] = await tx.insert(roomParticipants).values({
         roomId: room.id,
