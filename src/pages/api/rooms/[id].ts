@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { categories, db, rooms, roomParticipants, trackSubmissions } from '../../../db';
 import { validateName } from '../../../db/validators';
 import { getIdentity } from '../../../utils/identity';
+import { MAX_PREVIEW_SECONDS } from '../../../utils/media';
 
 export const prerender = false;
 
@@ -42,7 +43,7 @@ export async function GET(context: APIContext): Promise<Response> {
       ? await db.select({
         categoryId: trackSubmissions.categoryId, title: trackSubmissions.title, artist: trackSubmissions.artist,
         provider: trackSubmissions.provider, providerTrackId: trackSubmissions.providerTrackId,
-        artworkUrl: trackSubmissions.artworkUrl, previewSeconds: trackSubmissions.previewSeconds,
+        artworkUrl: trackSubmissions.artworkUrl,
       }).from(trackSubmissions).where(eq(trackSubmissions.participantId, current.id))
       : [];
     return Response.json({
@@ -52,7 +53,8 @@ export async function GET(context: APIContext): Promise<Response> {
         isReady: room.status === 'SUBMISSION'
           ? participant.isReady && progress.find((entry) => entry.participantId === participant.id)?.completed === roomCategories.length
           : participant.isReady,
-      })), categories: roomCategories, current: current ?? null, submissions, progress,
+      })), categories: roomCategories, current: current ?? null,
+      submissions: submissions.map((submission) => ({ ...submission, previewSeconds: MAX_PREVIEW_SECONDS })), progress,
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Error fetching room:', error);

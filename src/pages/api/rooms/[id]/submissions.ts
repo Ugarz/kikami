@@ -4,7 +4,7 @@ import { categories, db, roomParticipants, rooms, trackSubmissions } from '../..
 import { validateName } from '../../../../db/validators';
 import { getIdentity } from '../../../../utils/identity';
 import { MediaError, musicProvider } from '../../../../utils/itunes';
-import { previewDuration } from '../../../../utils/media';
+import { MAX_PREVIEW_SECONDS } from '../../../../utils/media';
 
 export const prerender = false;
 
@@ -17,10 +17,11 @@ export async function PUT(context: APIContext): Promise<Response> {
     const input = body as Record<string, unknown>;
     const categoryId = typeof input.categoryId === 'string' ? input.categoryId : '';
     const trackId = typeof input.providerTrackId === 'string' ? input.providerTrackId : '';
-    const duration = input.previewSeconds ?? 30;
-    if (!categoryId || input.provider !== 'itunes' || !/^[1-9]\d{0,19}$/.test(trackId)
-      || typeof duration !== 'number' || !Number.isFinite(duration)) {
+    if (!categoryId || input.provider !== 'itunes' || !/^[1-9]\d{0,19}$/.test(trackId)) {
       return Response.json({ error: 'Select a valid music track' }, { status: 400 });
+    }
+    if ('previewSeconds' in input && input.previewSeconds !== MAX_PREVIEW_SECONDS) {
+      return Response.json({ error: 'Preview duration must be 30 seconds' }, { status: 400 });
     }
     const roomId = context.params.id ?? '';
     const clientId = await getIdentity(context);
@@ -38,7 +39,7 @@ export async function PUT(context: APIContext): Promise<Response> {
     }
     const selection = {
       title: track.title, artist: track.artist, provider: track.provider, providerTrackId: track.id,
-      artworkUrl: track.artworkUrl, previewSeconds: previewDuration(duration),
+      artworkUrl: track.artworkUrl, previewSeconds: MAX_PREVIEW_SECONDS,
     };
     return await db.transaction(async (tx) => {
       const [participant] = clientId ? await tx.select().from(roomParticipants)

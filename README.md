@@ -21,12 +21,16 @@ restrict previews to promotion and prohibit independent entertainment use.
 Use in this quiz requires an applicable separate authorization from Apple.
 Do not store or cache preview audio.
 
-Each participant selects a track and a 10–30 second preview per category.
-The host's browser plays the preview from the beginning of the round; the
-answer timer is separate. If the browser blocks autoplay, the host must enable
-sound before the preview deadline. Reloading or reconnecting does not restart
-the preview. Browser or operating system suspension can delay a client-side
-stop; media end boundaries and deadline checks also limit playback.
+Each participant selects a track per category. Previews are limited to 30 seconds.
+The host can adjust the volume and replay the preview from the beginning as
+often as desired while the round is open. Each playback is limited to
+30 seconds and the remaining answer time. The volume is saved
+in the host browser. If autoplay is blocked, the host can enable sound
+manually. Reloading or reconnecting does not automatically restart the preview;
+the host can replay it while the round remains open. Browser or operating
+system suspension can delay a client-side stop; media end boundaries and
+deadline checks also limit playback. Some devices control volume only through
+their physical controls.
 The host browser must support AAC audio. Some embedded browsers, including
 the VS Code integrated browser, may not support it; use the room's resume link
 to continue in Firefox or Chrome instead.

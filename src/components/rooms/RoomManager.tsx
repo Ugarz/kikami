@@ -54,7 +54,7 @@ interface RoomData {
   categories: { id: string; label: string }[];
   current: { id: string; userName: string; isHost: boolean; resumeToken: string | null } | null;
   submissions: { categoryId: string; title: string; artist: string; provider: 'itunes' | null;
-    providerTrackId: string | null; artworkUrl: string | null; previewSeconds: number }[];
+    providerTrackId: string | null; artworkUrl: string | null }[];
   progress: { participantId: string; completed: number }[];
 }
 

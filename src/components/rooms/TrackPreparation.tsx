@@ -8,11 +8,11 @@ import { getRoomApiMessage } from './roomApiMessages';
 
 type Selection = {
   categoryId: string; title: string; artist: string; provider: 'itunes' | null;
-  providerTrackId: string | null; artworkUrl: string | null; previewSeconds: number;
+  providerTrackId: string | null; artworkUrl: string | null;
 };
 
 type CategoryState = {
-  query: string; results: MediaTrack[]; track: MediaTrack | null; previewSeconds: number; searched: boolean;
+  query: string; results: MediaTrack[]; track: MediaTrack | null; searched: boolean;
 };
 
 export default function TrackPreparation({ roomId, categories, submissions, onSaved }: {
@@ -29,7 +29,7 @@ export default function TrackPreparation({ roomId, categories, submissions, onSa
           artworkUrl: saved.artworkUrl, durationSeconds: null }
         : null;
       return [category.id, { query: saved ? `${saved.title} ${saved.artist}` : '',
-        results: [], track, previewSeconds: saved?.previewSeconds ?? 30, searched: false }];
+        results: [], track, searched: false }];
     })));
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +65,7 @@ export default function TrackPreparation({ roomId, categories, submissions, onSa
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ categoryId, provider: value.track.provider,
-          providerTrackId: value.track.id, previewSeconds: value.previewSeconds }),
+          providerTrackId: value.track.id }),
       });
       const data: { error?: string } = await response.json();
       if (!response.ok) throw new Error(getRoomApiMessage(data.error, 'Impossible d’enregistrer ce morceau.'));
@@ -112,14 +112,8 @@ export default function TrackPreparation({ roomId, categories, submissions, onSa
               )}
               {value.track && <p>Choix : {value.track.title} — {value.track.artist}</p>}
               {!value.track && value.query && <p className="text-sm text-muted-foreground">Sélectionnez un résultat pour ce morceau.</p>}
-              <div className="space-y-1">
-                <Label htmlFor={`duration-${category.id}`}>Durée de l’extrait (10–30 s)</Label>
-                <Input id={`duration-${category.id}`} type="number" min={10} max={30} step={1} value={value.previewSeconds}
-                  onChange={(event) => { update(category.id, { previewSeconds: event.target.valueAsNumber }); setSaved(null); }} />
-              </div>
               <Button type="button" onClick={() => void save(category.id)}
-                disabled={busy !== null || !value.track || !Number.isInteger(value.previewSeconds)
-                  || value.previewSeconds < 10 || value.previewSeconds > 30}>
+                disabled={busy !== null || !value.track}>
                 {busy === category.id ? 'Chargement…' : 'Enregistrer'}
               </Button>
               {saved === category.id && <span className="ml-3 text-sm" role="status">Enregistré</span>}

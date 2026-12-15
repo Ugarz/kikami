@@ -159,7 +159,7 @@ export default function GameBoard({ roomId, isHost, onFinished }: {
         {game.phase === 'answering' && <Badge variant="secondary" className="font-mono">{formatTime(remaining)}</Badge>}
       </div>
       {isHost && connected && game.phase === 'answering' && game.round !== undefined
-        && <HostPlayer key={game.round} roomId={roomId} round={game.round} />}
+        && <HostPlayer key={game.round} roomId={roomId} round={game.round} roundDeadline={deadline} />}
     </CardHeader>
   );
   const errorText = error && <p role="alert" className="text-sm text-destructive">{error}</p>;

@@ -1,5 +1,4 @@
 import { db } from "../index";
-import { sql } from "drizzle-orm";
 
 /**
  * Migration: Ajout du champ clientId et contraintes uniques à room_participants
@@ -22,7 +21,7 @@ export async function migrateAddClientId() {
       args: [],
     });
     
-    const hasClientId = (columns as any[]).some((col: any) => col.name === 'client_id');
+    const hasClientId = columns.rows.some((col) => col.name === 'client_id');
     
     if (hasClientId) {
       console.log("✅ La colonne client_id existe déjà, migration déjà appliquée");
@@ -49,12 +48,15 @@ export async function migrateAddClientId() {
       args: [],
     });
     
-    const rows = (participants as any).rows || participants;
+    const rows = participants.rows;
     
-    if (Array.isArray(rows) && rows.length > 0) {
+    if (rows.length > 0) {
       console.log(`✅ Génération de ${rows.length} client_id...`);
       
       for (const row of rows) {
+        if (typeof row.id !== "string") {
+          throw new Error("Participant ID must be a string");
+        }
         const clientId = crypto.randomUUID();
         await client.execute({
           sql: "UPDATE room_participants SET client_id = ? WHERE id = ?",

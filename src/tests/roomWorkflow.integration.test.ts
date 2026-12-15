@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createClient } from '@libsql/client';
 
 const baseUrl = process.env.TEST_BASE_URL;
+const testDbFile = process.env.TEST_DB_FILE;
 
 class Browser {
   private cookies = new Map<string, string>();
@@ -132,13 +134,18 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     assert.equal((await host.request(`${roomApi}/submissions`, 'PUT', {
       categoryId: categoryIds[0], provider: 'itunes', providerTrackId: '999',
     })).status, 404);
+    response = await host.request(`${roomApi}/submissions`, 'PUT', {
+      categoryId: categoryIds[0], provider: 'itunes', providerTrackId: '101', previewSeconds: 10,
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, 'Preview duration must be 30 seconds');
 
     for (const categoryId of categoryIds) {
       assert.equal((await host.request(`${roomApi}/submissions`, 'PUT', {
-        categoryId, provider: 'itunes', providerTrackId: '101', previewSeconds: 100,
+        categoryId, provider: 'itunes', providerTrackId: '101',
       })).status, 200);
       assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
-        categoryId, provider: 'itunes', providerTrackId: '102', previewSeconds: 1,
+        categoryId, provider: 'itunes', providerTrackId: '102', previewSeconds: 30,
       })).status, 200);
     }
     response = await host.request(roomApi);
@@ -149,7 +156,7 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     response = await player.request(roomApi);
     state = await response.json();
     assert.equal(state.submissions.length, 2);
-    assert.equal(state.submissions[0].previewSeconds, 10);
+    assert.equal(state.submissions[0].previewSeconds, 30);
     assert.equal(JSON.stringify(state).includes('Host secret'), false);
     response = await outsider.request(roomApi);
     assert.deepEqual((await response.json()).submissions, []);
@@ -184,11 +191,14 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     assert.equal((await outsider.request(`${roomApi}/events`)).status, 403);
     assert.equal((await outsider.request(`${roomApi}/leaderboard`)).status, 403);
     assert.equal((await player.request(`/api/media/preview?roomId=${room.id}`)).status, 403);
-    const preview = await host.request(`/api/media/preview?roomId=${room.id}`);
+    assert.equal((await host.request(`/api/media/preview?roomId=${room.id}`)).status, 400);
+    const preview = await host.request(`/api/media/preview?roomId=${room.id}&round=1`);
     assert.equal(preview.status, 200);
     const playback = await preview.json();
     assert.equal(playback.previewUrl, 'https://example.com/preview.m4a');
-    assert.ok(playback.durationSeconds >= 10 && playback.durationSeconds <= 30);
+    assert.equal(playback.durationSeconds, 30);
+    assert.ok(playback.roundRemainingMs > 0);
+    assert.ok(playback.initialRemainingMs <= playback.durationSeconds * 1000);
     assert.equal('title' in playback, false);
     const eventsResponse = await player.request(`${roomApi}/events`);
     assert.equal(eventsResponse.status, 200);
@@ -235,6 +245,9 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
       assert.ok(reveal.results[0].points <= 4);
       assert.equal((await host.request(`${roomApi}/leaderboard`)).status, 409);
       assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 200);
+      if (turn === 1) {
+        assert.equal((await host.request(`/api/media/preview?roomId=${room.id}&round=1`)).status, 409);
+      }
     }
     await events.close();
     assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 409);
@@ -279,6 +292,90 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     assert.equal((await response.json()).room, null);
   } finally {
     for (const id of createdIds) await host.request(`/api/rooms/${id}`, 'DELETE');
+  }
+});
+
+test('host can resolve a preview after the first playback window but not after reveal', { skip: !baseUrl }, async () => {
+  const host = new Browser();
+  const player = new Browser();
+  const created = await host.request('/api/createRoom', 'POST', {
+    name: 'Replay test', userName: 'host', maxPlayers: 4, timeLimit: 60, categories: [{ label: 'Replay' }],
+  });
+  assert.equal(created.status, 201);
+  const room = (await created.json()).room as { id: string; code: string };
+  const root = `/api/rooms/${room.id}`;
+  try {
+    assert.equal((await player.request('/api/joinRoom', 'POST', { roomCode: room.code, userName: 'player' })).status, 200);
+    assert.equal((await host.request(`${root}/stage`, 'POST', { action: 'prepare' })).status, 200);
+    const state = await (await host.request(root)).json();
+    const categoryId = state.categories[0].id;
+    for (const browser of [host, player]) {
+      assert.equal((await browser.request(`${root}/submissions`, 'PUT', {
+        categoryId, provider: 'itunes', providerTrackId: '104',
+      })).status, 200);
+      assert.equal((await browser.request(`${root}/ready`, 'POST', { ready: true })).status, 200);
+    }
+    assert.equal((await host.request(`${root}/stage`, 'POST', { action: 'start' })).status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 30500));
+    const path = `/api/media/preview?roomId=${room.id}&round=1`;
+    const preview = await host.request(path);
+    assert.equal(preview.status, 200);
+    const data = await preview.json();
+    assert.equal(data.durationSeconds, 30);
+    assert.equal(data.initialRemainingMs, 0);
+    assert.ok(data.roundRemainingMs > 0 && data.roundRemainingMs < 30000);
+    assert.equal((await player.request(path)).status, 403);
+
+    const stateDuringRound = await (await host.request(`${root}/game`)).json();
+    const guesser = stateDuringRound.isOwner ? player : host;
+    const pending = host.request(path);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal((await guesser.request(`${root}/answer`, 'POST', { title: 'answer' })).status, 200);
+    assert.equal((await host.request(`${root}/close`, 'POST', {})).status, 200);
+    assert.equal((await pending).status, 409);
+    assert.equal((await host.request(path)).status, 409);
+    assert.equal((await host.request(`${root}/next`, 'POST', {})).status, 200);
+    assert.equal((await host.request(path)).status, 409);
+    assert.equal((await host.request(`/api/media/preview?roomId=${room.id}&round=2`)).status, 200);
+  } finally {
+    await host.request(root, 'DELETE');
+  }
+});
+
+test('older selections use the fixed preview duration', { skip: !baseUrl || !testDbFile }, async () => {
+  assert.ok(testDbFile);
+  const host = new Browser();
+  const player = new Browser();
+  const created = await host.request('/api/createRoom', 'POST', {
+    name: 'Legacy preview test', userName: 'host', maxPlayers: 4, categories: [{ label: 'Legacy' }],
+  });
+  assert.equal(created.status, 201);
+  const room = (await created.json()).room as { id: string; code: string };
+  const root = `/api/rooms/${room.id}`;
+  const client = createClient({ url: testDbFile });
+  try {
+    assert.equal((await player.request('/api/joinRoom', 'POST', { roomCode: room.code, userName: 'player' })).status, 200);
+    assert.equal((await host.request(`${root}/stage`, 'POST', { action: 'prepare' })).status, 200);
+    const state = await (await host.request(root)).json();
+    for (const browser of [host, player]) {
+      assert.equal((await browser.request(`${root}/submissions`, 'PUT', {
+        categoryId: state.categories[0].id, provider: 'itunes', providerTrackId: '101',
+      })).status, 200);
+      assert.equal((await browser.request(`${root}/ready`, 'POST', { ready: true })).status, 200);
+    }
+    await client.execute({
+      sql: 'UPDATE track_submissions SET preview_seconds = 10 WHERE participant_id IN (SELECT id FROM room_participants WHERE room_id = ?)',
+      args: [room.id],
+    });
+    const legacy = await (await host.request(root)).json();
+    assert.equal(legacy.submissions[0].previewSeconds, 30);
+    assert.equal((await host.request(`${root}/stage`, 'POST', { action: 'start' })).status, 200);
+    const preview = await host.request(`/api/media/preview?roomId=${room.id}&round=1`);
+    assert.equal(preview.status, 200);
+    assert.equal((await preview.json()).durationSeconds, 30);
+  } finally {
+    client.close();
+    await host.request(root, 'DELETE');
   }
 });
 

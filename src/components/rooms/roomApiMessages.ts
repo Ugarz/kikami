@@ -24,6 +24,7 @@ const roomApiMessages: Record<string, string> = {
   'A title and artist are required (maximum 100 characters)': 'Le titre et l’artiste sont obligatoires (100 caractères maximum).',
   'Failed to save track': 'Impossible d’enregistrer le morceau.',
   'Select a valid music track': 'Sélectionnez un morceau dans les résultats.',
+  'Preview duration must be 30 seconds': 'La durée de l’extrait est fixée à 30 secondes.',
   'Track title or artist is too long': 'Le titre ou l’artiste dépasse 100 caractères.',
   'Music service unavailable': 'Le service musical est indisponible. Réessayez.',
   'Music service rate limit reached': 'Le service musical a atteint sa limite de requêtes. Réessayez plus tard.',

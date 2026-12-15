@@ -3,6 +3,7 @@ const tracks = new Map([
   ['101', ['Host secret', 'Host artist']],
   ['102', ['Player secret', 'Player artist']],
   ['103', ['Changed', 'Artist']],
+  ['104', ['Slow track', 'Artist']],
 ]);
 
 globalThis.fetch = async (input, init) => {
@@ -22,5 +23,6 @@ globalThis.fetch = async (input, init) => {
   }
   const id = url.searchParams.get('id');
   const names = tracks.get(id);
+  if (id === '104') await new Promise((resolve) => setTimeout(resolve, 500));
   return Response.json({ results: names ? [song(id, names)] : [] });
 };
