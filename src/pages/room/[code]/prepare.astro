@@ -1,0 +1,7 @@
+---
+import RoomView from '@components/rooms/RoomView.astro';
+
+export const prerender = false;
+---
+
+<RoomView code={Astro.params.code ?? ''} view="prepare" />

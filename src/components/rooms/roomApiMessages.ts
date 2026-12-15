@@ -1,9 +1,18 @@
-import { PLAYER_MAX, PLAYER_MIN } from '../../db/types';
+import { PLAYER_MAX, PLAYER_MIN, TIME_LIMIT_MAX, TIME_LIMIT_MIN } from '../../db/types';
 
 const roomApiMessages: Record<string, string> = {
   'Invalid request body': 'La requête est invalide.',
   'Room name and host nickname are required (maximum 100 characters)': 'Le nom du salon et le pseudo sont obligatoires (100 caractères maximum).',
   [`Number of players must be between ${PLAYER_MIN} and ${PLAYER_MAX}`]: `Le nombre de joueurs doit être compris entre ${PLAYER_MIN} et ${PLAYER_MAX}.`,
+  [`Round duration must be between ${TIME_LIMIT_MIN} and ${TIME_LIMIT_MAX} seconds`]: `La durée d’un tour doit être comprise entre ${TIME_LIMIT_MIN} et ${TIME_LIMIT_MAX} secondes.`,
+  'All players must be ready': 'Tous les joueurs doivent être prêts.',
+  'Failed to update readiness': 'Impossible de mettre à jour votre statut.',
+  'Round closed': 'Ce tour est terminé.',
+  'Already answered': 'Vous avez déjà répondu à ce tour.',
+  'You cannot answer your own track': 'Vous ne pouvez pas répondre à votre propre morceau.',
+  'Invalid answer': 'Votre réponse est invalide (100 caractères maximum).',
+  'Failed to save answer': 'Impossible d’enregistrer votre réponse.',
+  'Failed to advance round': 'Impossible de passer au tour suivant.',
   'Room is closed': 'Les inscriptions à ce salon sont fermées.',
   'Host access required': 'Seul l’hôte peut effectuer cette action.',
   'Participant access required': 'Vous ne participez plus à ce salon.',

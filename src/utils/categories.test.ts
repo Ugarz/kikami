@@ -4,7 +4,7 @@ import { displayCategoryLabel, normalizeCategories } from './categories';
 
 test('displays existing default categories in French without changing custom labels', () => {
   assert.equal(displayCategoryLabel('Songs for working out'), 'Une musique pour faire du sport');
-  assert.equal(displayCategoryLabel('  SONGS FOR SEX  '), 'Une musique pour faire l’amour');
+  assert.equal(displayCategoryLabel('  SONGS FOR A HIKE  '), 'Une musique pour une balade en nature');
   assert.equal(displayCategoryLabel('My personal category'), 'My personal category');
 });
 

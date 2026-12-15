@@ -111,6 +111,19 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
       categoryId: categoryIds[0], title: 'Changed', artist: 'Artist',
     })).status, 200);
+    assert.equal((await outsider.request(`${roomApi}/ready`, 'POST', { ready: true })).status, 403);
+    assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
+    assert.equal((await host.request(`${roomApi}/ready`, 'POST', { ready: true })).status, 200);
+    assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
+    assert.equal((await player.request(`${roomApi}/ready`, 'POST', { ready: true })).status, 200);
+    response = await host.request(roomApi);
+    state = await response.json();
+    assert.ok(state.participants.every((participant: { isReady: boolean }) => participant.isReady));
+    assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
+      categoryId: categoryIds[0], title: 'Changed again', artist: 'Artist',
+    })).status, 200);
+    assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
+    assert.equal((await player.request(`${roomApi}/ready`, 'POST', { ready: true })).status, 200);
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 200);
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
     assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
@@ -120,6 +133,58 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     state = await response.json();
     assert.equal(state.room.status, 'PLAYING');
     assert.deepEqual(state.submissions, []);
+
+    const gameApi = `${roomApi}/game`;
+    assert.equal((await outsider.request(gameApi)).status, 403);
+    assert.equal((await outsider.request(`${roomApi}/leaderboard`)).status, 403);
+    for (let turn = 1; turn <= 4; turn++) {
+      const views = [await (await host.request(gameApi)).json(), await (await player.request(gameApi)).json()];
+      assert.equal(views[0].round, turn);
+      assert.equal(views[0].total, 4);
+      assert.equal(views[0].phase, 'answering');
+      assert.equal(JSON.stringify(views).includes('solution'), false);
+      const [owner, guesser] = views[0].isOwner ? [host, player] : [player, host];
+      const ownerView = views[0].isOwner ? views[0] : views[1];
+      assert.ok(ownerView.ownTrack.title && ownerView.ownTrack.artist && ownerView.ownTrack.categoryId);
+      assert.equal((views[0].isOwner ? views[1] : views[0]).ownTrack, null);
+      assert.equal((await owner.request(`${roomApi}/answer`, 'POST', { title: 'x' })).status, 403);
+      assert.equal((await player.request(`${roomApi}/next`, 'POST', {})).status, 403);
+      assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 409);
+      const options = (await (await guesser.request(gameApi)).json()).remaining as { categoryId: string; ownerId: string }[];
+      assert.ok(options.length <= 4 - turn + 1);
+      const unavailable = categoryIds.find((id) => !options.some((option) => option.categoryId === id));
+      if (unavailable) {
+        assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', { categoryId: unavailable })).status, 400);
+      }
+      const answer = { title: 'wrong', artist: 'wrong', categoryId: options[0].categoryId, ownerId: null };
+      assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', answer)).status, 200);
+      assert.equal((await guesser.request(`${roomApi}/answer`, 'POST', answer)).status, 409);
+      const reveal = await (await host.request(gameApi)).json();
+      assert.equal(reveal.phase, 'reveal');
+      assert.equal(reveal.results.length, 1);
+      assert.ok(reveal.results[0].points <= 4);
+      assert.equal((await host.request(`${roomApi}/leaderboard`)).status, 409);
+      assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 200);
+    }
+    assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 409);
+    response = await player.request(`${roomApi}/leaderboard`);
+    assert.equal(response.status, 200);
+    const board = await response.json();
+    assert.equal(board.scores.length, 2);
+    assert.ok(board.scores[0].points >= board.scores[1].points);
+    assert.equal((await outsider.request(`${roomApi}/report`)).status, 403);
+    const report = await (await player.request(`${roomApi}/report`)).json();
+    assert.equal(report.categories.length, 2);
+    assert.ok(report.categories.every((category: { tracks: unknown[] }) => category.tracks.length === 2));
+
+    response = await host.request(roomApi);
+    const token: string = (await response.json()).current.resumeToken;
+    assert.equal(token.length, 64);
+    const returning = new Browser();
+    response = await returning.request(`/resume/${token}`);
+    assert.equal(response.status, 302);
+    assert.equal((await (await returning.request(roomApi)).json()).current.isHost, true);
+    assert.equal((await outsider.request('/resume/bad-token')).headers.get('location'), '/join');
 
     const lastRoom = await createRoom('Last room');
     const lastApi = `/api/rooms/${lastRoom.id}`;

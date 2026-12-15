@@ -37,3 +37,10 @@ export function setLastRoom(context: APIContext, roomId: string): void {
 export function getLastRoom(context: APIContext): string | undefined {
   return context.cookies.get(LAST_ROOM_COOKIE)?.value;
 }
+
+export function restoreIdentity(context: APIContext, clientId: string): void {
+  context.cookies.set(SESSION_COOKIE, clientId, {
+    httpOnly: true, sameSite: 'lax', secure: new URL(context.request.url).protocol === 'https:',
+    path: '/', maxAge,
+  });
+}

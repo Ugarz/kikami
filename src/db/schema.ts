@@ -16,7 +16,10 @@ export const rooms = sqliteTable("rooms", {
   code: text("code").notNull().unique(),
   name: text("name").notNull(),
   maxPlayers: integer("max_players").default(6),
-  timeLimit: integer("time_limit").notNull().default(60),
+  timeLimit: integer("time_limit").notNull().default(120),
+  currentRound: integer("current_round").notNull().default(-1),
+  roundStartedAt: integer("round_started_at"),
+  roundOrder: text("round_order"),
   isAsync: integer("is_async", { mode: "boolean" }).default(false),
   status: text("status").$type<RoomStatus>().default("CREATION"),
   createdAt: integer("created_at", { mode: "timestamp" }).default(
@@ -60,6 +63,8 @@ export const roomParticipants = sqliteTable("room_participants", {
   userId: text("user_id").notNull(),
   userName: text("user_name").notNull(),
   isHost: integer("is_host", { mode: "boolean" }).default(false),
+  isReady: integer("is_ready", { mode: "boolean" }).notNull().default(false),
+  resumeToken: text("resume_token").$defaultFn(() => `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "")),
   joinedAt: integer("joined_at", { mode: "timestamp" }).default(
     sql`(strftime('%s', 'now'))`
   ),
@@ -79,6 +84,21 @@ export const trackSubmissions = sqliteTable("track_submissions", {
 }, (table) => ({
   participantCategoryUnique: uniqueIndex("submission_participant_category_unique")
     .on(table.participantId, table.categoryId),
+}));
+
+export const roundAnswers = sqliteTable("round_answers", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  submissionId: text("submission_id").notNull()
+    .references(() => trackSubmissions.id, { onDelete: "cascade" }),
+  participantId: text("participant_id").notNull()
+    .references(() => roomParticipants.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  artist: text("artist").notNull(),
+  categoryId: text("category_id"),
+  ownerId: text("owner_id"),
+  points: integer("points").notNull().default(0),
+}, (table) => ({
+  answerUnique: uniqueIndex("round_answer_unique").on(table.submissionId, table.participantId),
 }));
 
 // ============================================
@@ -132,4 +152,5 @@ export const schema = {
   trackCache,
   roomParticipants,
   trackSubmissions,
+  roundAnswers,
 };

@@ -22,6 +22,7 @@ export default function RoomCreator() {
   const [name, setName] = useState('');
   const [userName, setUserName] = useState('');
   const [maxPlayers, setMaxPlayers] = useState(4);
+  const [timeLimit, setTimeLimit] = useState(120);
   const [catalog, setCatalog] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [customLabel, setCustomLabel] = useState('');
@@ -91,6 +92,7 @@ export default function RoomCreator() {
           name,
           userName,
           maxPlayers,
+          timeLimit,
           categories: selected,
         }),
       });
@@ -201,6 +203,20 @@ export default function RoomCreator() {
                 value={maxPlayers}
                 onChange={(e) => setMaxPlayers(Number(e.target.value))}
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="timeLimit">Durée d’un tour</Label>
+              <select
+                id="timeLimit"
+                name="timeLimit"
+                value={timeLimit}
+                onChange={(e) => setTimeLimit(Number(e.target.value))}
+                className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
+              >
+                {[1, 2, 3, 4, 5].map((minutes) => (
+                  <option key={minutes} value={minutes * 60}>{minutes} min</option>
+                ))}
+              </select>
             </div>
           </div>
 

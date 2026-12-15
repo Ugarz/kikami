@@ -1,7 +1,7 @@
 import type { APIContext } from 'astro';
 import { eq } from 'drizzle-orm';
 import { categories, customCategories, db, roomParticipants, rooms } from '../../db';
-import { PLAYER_MAX, PLAYER_MIN, ROOM_CODE_LENGTH } from '../../db/types';
+import { PLAYER_MAX, PLAYER_MIN, ROOM_CODE_LENGTH, TIME_LIMIT_DEFAULT, TIME_LIMIT_MAX, TIME_LIMIT_MIN } from '../../db/types';
 import { validateName, validateNewRoom } from '../../db/validators';
 import { categoryKey, DEFAULT_CATEGORIES, normalizeCategories } from '../../utils/categories';
 import { getIdentity, setLastRoom } from '../../utils/identity';
@@ -34,6 +34,7 @@ export async function POST(context: APIContext): Promise<Response> {
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   const userName = typeof input.userName === 'string' ? input.userName.trim().toLowerCase() : '';
   const maxPlayers = input.maxPlayers;
+  const timeLimit = input.timeLimit ?? TIME_LIMIT_DEFAULT;
   const selectedCategories = normalizeCategories(input.categories);
 
   if (!validateName(name).valid || !validateName(userName).valid) {
@@ -41,6 +42,9 @@ export async function POST(context: APIContext): Promise<Response> {
   }
   if (typeof maxPlayers !== 'number' || !Number.isInteger(maxPlayers) || maxPlayers < PLAYER_MIN || maxPlayers > PLAYER_MAX) {
     return Response.json({ error: `Number of players must be between ${PLAYER_MIN} and ${PLAYER_MAX}` }, { status: 400 });
+  }
+  if (typeof timeLimit !== 'number' || !Number.isInteger(timeLimit) || timeLimit < TIME_LIMIT_MIN || timeLimit > TIME_LIMIT_MAX) {
+    return Response.json({ error: `Round duration must be between ${TIME_LIMIT_MIN} and ${TIME_LIMIT_MAX} seconds` }, { status: 400 });
   }
   if (!selectedCategories) {
     return Response.json({ error: 'Select at least one valid category (maximum 50 characters each)' }, { status: 400 });
@@ -63,7 +67,7 @@ export async function POST(context: APIContext): Promise<Response> {
     if (!clientId) throw new Error('Failed to establish identity');
     const defaults = new Map(DEFAULT_CATEGORIES.map((label) => [categoryKey(label), label]));
     const result = await db.transaction(async (tx) => {
-      const [room] = await tx.insert(rooms).values(validation.data).returning();
+      const [room] = await tx.insert(rooms).values({ ...validation.data, timeLimit }).returning();
       const labels: string[] = [];
       for (const label of selectedCategories) {
         const key = categoryKey(label);

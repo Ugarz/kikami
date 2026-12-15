@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import RoomManager from './RoomManager';
+import RoomManager, { type RoomView } from './RoomManager';
 import RoomJoinForm from './RoomJoinForm';
 import { Card, CardContent, CardHeader } from '@components/components/ui/card';
 import { Skeleton } from '@components/components/ui/skeleton';
 
-export default function RoomPage({ roomId, invitationOrigin }: { roomId: string; invitationOrigin: string | null }) {
+export default function RoomPage({ roomId, invitationOrigin, view = 'lobby' }: { roomId: string; invitationOrigin: string | null; view?: RoomView }) {
   const [registered, setRegistered] = useState<boolean | null>(null);
   const [error, setError] = useState(false);
 
@@ -29,6 +29,6 @@ export default function RoomPage({ roomId, invitationOrigin }: { roomId: string;
       <CardContent><Skeleton className="h-20 w-full" /></CardContent></Card>
   );
   return registered
-    ? <RoomManager roomId={roomId} invitationOrigin={invitationOrigin} />
+    ? <RoomManager roomId={roomId} invitationOrigin={invitationOrigin} view={view} />
     : <RoomJoinForm roomId={roomId} onJoin={() => setRegistered(true)} />;
 }

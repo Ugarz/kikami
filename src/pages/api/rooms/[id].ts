@@ -15,13 +15,18 @@ export async function GET(context: APIContext): Promise<Response> {
 
     const participants = await db.select({
       id: roomParticipants.id, userName: roomParticipants.userName,
-      isHost: roomParticipants.isHost, joinedAt: roomParticipants.joinedAt,
+      isHost: roomParticipants.isHost, isReady: roomParticipants.isReady, joinedAt: roomParticipants.joinedAt,
     }).from(roomParticipants).where(eq(roomParticipants.roomId, roomId)).orderBy(roomParticipants.joinedAt);
     const roomCategories = await db.select().from(categories).where(eq(categories.roomId, roomId));
     const [current] = clientId
-      ? await db.select({ id: roomParticipants.id, userName: roomParticipants.userName, isHost: roomParticipants.isHost })
+      ? await db.select({ id: roomParticipants.id, userName: roomParticipants.userName, isHost: roomParticipants.isHost,
+        resumeToken: roomParticipants.resumeToken })
         .from(roomParticipants).where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId)))
       : [];
+    if (current && !current.resumeToken) {
+      current.resumeToken = `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll('-', '');
+      await db.update(roomParticipants).set({ resumeToken: current.resumeToken }).where(eq(roomParticipants.id, current.id));
+    }
     const progressRows = participants.length
       ? await db.select({ participantId: trackSubmissions.participantId, categoryId: trackSubmissions.categoryId })
         .from(trackSubmissions).where(inArray(trackSubmissions.participantId, participants.map((p) => p.id)))

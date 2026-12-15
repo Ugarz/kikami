@@ -9,7 +9,7 @@ export const DEFAULT_CATEGORIES = [
 
 const defaultCategoryLabels: Record<string, string> = {
   'songs for working out': 'Une musique pour faire du sport',
-  'songs for sex': 'Une musique pour faire l’amour',
+  'songs for a hike': 'Une musique pour randonner',
   'know the artist, not the song': 'Je connais l’artiste, mais pas la chanson',
   'know the song, not the artist': 'Je connais la chanson, mais pas l’artiste',
 };

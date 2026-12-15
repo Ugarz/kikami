@@ -1,0 +1,24 @@
+---
+import { eq } from 'drizzle-orm';
+import GameLayout from '@layouts/GameLayout.astro';
+import RoomPage from '@components/rooms/RoomPage';
+import { db, rooms } from '../../db';
+import { getInvitationOrigin } from '../../utils/invitationOrigin';
+
+const { code: rawCode, view } = Astro.props as { code: string; view: 'lobby' | 'prepare' | 'play' };
+const code = rawCode.toUpperCase();
+const [room] = await db.select({ id: rooms.id, code: rooms.code }).from(rooms).where(eq(rooms.code, code));
+const invitationOrigin = getInvitationOrigin(Astro.request.url);
+if (!room) Astro.response.status = 404;
+---
+
+<GameLayout>
+  <main class="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 sm:py-12">
+    {room ? <RoomPage roomId={room.id} invitationOrigin={invitationOrigin} view={view} client:load /> : (
+      <div>
+        <h1>Salon introuvable</h1>
+        <a href="/join">Rejoindre un salon</a>
+      </div>
+    )}
+  </main>
+</GameLayout>

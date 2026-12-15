@@ -35,6 +35,7 @@ export async function PUT(context: APIContext): Promise<Response> {
           target: [trackSubmissions.participantId, trackSubmissions.categoryId],
           set: { title, artist },
         });
+      await tx.update(roomParticipants).set({ isReady: false }).where(eq(roomParticipants.id, participant.id));
       return Response.json({ success: true });
     });
   } catch (error) {

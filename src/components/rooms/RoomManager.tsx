@@ -3,11 +3,11 @@ import {
   ArrowRight,
   CircleAlert,
   LoaderCircle,
+  Copy,
   Pencil,
   RefreshCw,
   ShieldCheck,
   Trash2,
-  UsersRound,
 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@components/components/ui/alert';
@@ -28,6 +28,9 @@ import { getRoomApiMessage } from './roomApiMessages';
 import { displayCategoryLabel } from '../../utils/categories';
 import { QRCodeSVG } from 'qrcode.react';
 import TrackPreparation from './TrackPreparation';
+import GameBoard from './GameBoard';
+import Leaderboard from './Leaderboard';
+import Report from './Report';
 
 interface Room {
   id: string;
@@ -41,6 +44,7 @@ interface Participant {
   id: string;
   userName: string;
   isHost: boolean;
+  isReady: boolean;
   joinedAt: string;
 }
 
@@ -48,7 +52,7 @@ interface RoomData {
   room: Room;
   participants: Participant[];
   categories: { id: string; label: string }[];
-  current: { id: string; userName: string; isHost: boolean } | null;
+  current: { id: string; userName: string; isHost: boolean; resumeToken: string | null } | null;
   submissions: { categoryId: string; title: string; artist: string }[];
   progress: { participantId: string; completed: number }[];
 }
@@ -60,7 +64,14 @@ const roomStatusLabels: Record<string, string> = {
   FINISHED: 'Terminée',
 };
 
-export default function RoomManager({ roomId, invitationOrigin }: { roomId: string; invitationOrigin: string | null }) {
+export type RoomView = 'lobby' | 'prepare' | 'play';
+
+const viewForStatus = (status: string | null): RoomView =>
+  status === 'SUBMISSION' ? 'prepare' : status === 'PLAYING' || status === 'FINISHED' ? 'play' : 'lobby';
+
+const pathForView = (code: string, view: RoomView) => (view === 'lobby' ? `/room/${code}` : `/room/${code}/${view}`);
+
+export default function RoomManager({ roomId, invitationOrigin, view }: { roomId: string; invitationOrigin: string | null; view: RoomView }) {
   const [roomData, setRoomData] = useState<RoomData | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -69,6 +80,7 @@ export default function RoomManager({ roomId, invitationOrigin }: { roomId: stri
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [kicked, setKicked] = useState<boolean>(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [resumeCopied, setResumeCopied] = useState(false);
   const isHost = Boolean(roomData?.current?.isHost);
 
   // Récupérer les données de la room
@@ -98,6 +110,11 @@ export default function RoomManager({ roomId, invitationOrigin }: { roomId: stri
           setRoomData(null);
           return;
         }
+        const target = viewForStatus(data.room.status);
+        if (target !== view) {
+          window.location.replace(pathForView(data.room.code, target));
+          return;
+        }
         setRoomData(data);
         setError(null);
       } catch (err) {
@@ -117,12 +134,42 @@ export default function RoomManager({ roomId, invitationOrigin }: { roomId: stri
     void fetchRoomData();
     
     // Rafraîchir toutes les 5 secondes pour voir les nouveaux participants (sans affichage de chargement)
-    const interval = setInterval(() => void fetchRoomData(), 5000);
+    const interval = setInterval(() => void fetchRoomData(), view === 'play' ? 4000 : 3000);
     return () => {
       controller.abort();
       clearInterval(interval);
     };
-  }, [roomId, refreshVersion]);
+  }, [roomId, refreshVersion, view]);
+
+  const handleReady = async (ready: boolean) => {
+    try {
+      setActionLoading('ready');
+      setError(null);
+      const response = await fetch(`/api/rooms/${roomId}/ready`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ready }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(getRoomApiMessage(data.error, 'Impossible de mettre à jour votre statut.'));
+      setRefreshVersion((version) => version + 1);
+    } catch (err) {
+      setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de mettre à jour votre statut.'));
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleCopyResume = async () => {
+    const token = roomData?.current?.resumeToken;
+    if (!token) return;
+    const url = `${window.location.origin}/resume/${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      window.prompt('Copiez votre lien de reprise :', url);
+    }
+    setResumeCopied(true);
+    setTimeout(() => setResumeCopied(false), 2000);
+  };
 
   const handleStage = async (action: 'prepare' | 'start') => {
     try {
@@ -306,199 +353,205 @@ export default function RoomManager({ roomId, invitationOrigin }: { roomId: stri
   const { room, participants, categories } = roomData;
   const playerLimit = room.maxPlayers ?? '∞';
   const shareUrl = invitationOrigin ? `${invitationOrigin}/room/${room.code}` : '';
-  const allReady = participants.length >= 2 && categories.length > 0
-    && participants.every((participant) => roomData.progress.find((p) => p.participantId === participant.id)?.completed === categories.length);
+  const me = roomData.current;
+  const allReady = participants.length >= 2 && participants.every((participant) => participant.isReady);
+  const myProgress = roomData.progress.find((p) => p.participantId === me?.id)?.completed ?? 0;
+  const myReady = participants.find((p) => p.id === me?.id)?.isReady ?? false;
+  const canRemove = isHost && view !== 'play' && room.status !== 'PLAYING';
+
+  const resumeButton = me?.resumeToken && (
+    <Button variant="ghost" size="sm" onClick={() => void handleCopyResume()}>
+      <Copy aria-hidden="true" />
+      {resumeCopied ? 'Lien copié' : 'Copier mon lien pour revenir dans la partie'}
+    </Button>
+  );
+
+  const errorAlert = error && (
+    <Alert variant="destructive"><AlertTitle>Action impossible</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>
+  );
+
+  if (view === 'play') {
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-4">
+        {errorAlert}
+        {room.status === 'PLAYING'
+          ? <GameBoard roomId={roomId} isHost={isHost} onFinished={() => setRefreshVersion((version) => version + 1)} />
+          : (
+            <>
+              <Leaderboard roomId={roomId} />
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <a href="/" className={buttonVariants({ variant: 'outline' })}>Retour à l’accueil</a>
+                <a href="/create" className={buttonVariants()}>Créer une nouvelle partie</a>
+              </div>
+              <Report roomId={roomId} />
+            </>
+          )}
+        {room.status === 'PLAYING' && <div>{resumeButton}</div>}
+      </div>
+    );
+  }
+
+  const participantList = (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between gap-3">
+          <div className="space-y-1">
+            <CardTitle>Participants</CardTitle>
+            <CardDescription>{participants.length} sur {playerLimit} joueurs</CardDescription>
+          </div>
+          <Badge variant="outline" className="gap-1.5">
+            <RefreshCw aria-hidden="true" className={refreshing ? 'size-3 animate-spin' : 'size-3'} />
+            {refreshing ? 'Actualisation' : 'En direct'}
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <ul className="divide-y divide-border">
+          {participants.map((participant) => (
+            <li key={participant.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="flex size-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground">
+                  {participant.userName.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="font-medium">{participant.userName}</span>
+                {participant.isHost && <Badge variant="secondary">Hôte</Badge>}
+                {view === 'prepare' && (
+                  <>
+                    <span className="text-sm text-muted-foreground">
+                      {roomData.progress.find((p) => p.participantId === participant.id)?.completed ?? 0}/{categories.length}
+                    </span>
+                    {participant.isReady && <Badge>Prêt(e)</Badge>}
+                  </>
+                )}
+              </div>
+              {canRemove && !participant.isHost && (
+                <Button variant="outline" size="sm" onClick={() => handleRemoveParticipant(participant.id, participant.userName)}
+                  disabled={actionLoading === `remove_${participant.id}`}>
+                  {actionLoading === `remove_${participant.id}`
+                    ? <LoaderCircle aria-hidden="true" className="animate-spin" />
+                    : <Trash2 aria-hidden="true" />}
+                  Retirer
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+
+  const hostAdmin = isHost && (
+    <Card>
+      <CardHeader>
+        <CardTitle>Administration du salon</CardTitle>
+        <CardDescription>Réservé à l’hôte.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <div className="space-y-2">
+          <Label htmlFor="room-name">Renommer le salon</Label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input id="room-name" type="text" value={editingName} onChange={(e) => setEditingName(e.target.value)}
+              placeholder="Nouveau nom du salon" />
+            <Button onClick={handleUpdateRoomName} disabled={actionLoading === 'rename' || !editingName.trim()} className="shrink-0">
+              {actionLoading === 'rename' ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Pencil aria-hidden="true" />}
+              Renommer
+            </Button>
+          </div>
+        </div>
+        <Button variant="destructive" onClick={handleDeleteRoom} disabled={actionLoading === 'delete'}>
+          {actionLoading === 'delete' ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Trash2 aria-hidden="true" />}
+          Supprimer le salon
+        </Button>
+      </CardContent>
+    </Card>
+  );
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">
-      {error && <Alert variant="destructive"><AlertTitle>Action impossible</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+      {errorAlert}
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-2">
-              <Badge variant="outline">Salon</Badge>
               <CardTitle className="text-2xl sm:text-3xl">{room.name}</CardTitle>
-              <CardDescription>
-                Code <span className="font-mono font-semibold tracking-widest text-foreground">{room.code}</span>
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="secondary">
-                {room.status ? roomStatusLabels[room.status] ?? room.status : 'Statut inconnu'}
-              </Badge>
               {isHost && (
-                <Badge>
-                  <ShieldCheck aria-hidden="true" />
-                  Hôte
-                </Badge>
+                <CardDescription>
+                  Code <span className="font-mono font-semibold tracking-widest text-foreground">{room.code}</span>
+                </CardDescription>
               )}
             </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary">{room.status ? roomStatusLabels[room.status] ?? room.status : 'Statut inconnu'}</Badge>
+              {isHost && <Badge><ShieldCheck aria-hidden="true" />Hôte</Badge>}
+            </div>
           </div>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl bg-muted/50 p-4">
-            <p className="text-sm text-muted-foreground">Participants</p>
-            <p className="mt-1 flex items-center gap-2 font-heading text-2xl font-semibold">
-              <UsersRound aria-hidden="true" className="size-5 text-primary" />
-              {participants.length}
-              <span className="text-base font-normal text-muted-foreground">/ {playerLimit}</span>
-            </p>
-          </div>
-          <div className="rounded-xl bg-muted/50 p-4">
+        {isHost && view === 'lobby' && (
+          <CardContent className="rounded-xl bg-muted/50 p-4 mx-4">
             <p className="text-sm text-muted-foreground">Lien à partager</p>
-            <p className="mt-1 break-all font-mono text-sm font-medium text-foreground">
-              {shareUrl || 'Adresse réseau indisponible'}
-            </p>
+            <p className="mt-1 break-all font-mono text-sm font-medium text-foreground">{shareUrl || 'Adresse réseau indisponible'}</p>
             {shareUrl && <QRCodeSVG value={shareUrl} size={160} marginSize={2} title="QR code d’invitation" className="mt-3 max-w-full rounded bg-white" />}
-            {!shareUrl && <p className="mt-2 text-sm text-muted-foreground">Configurez une adresse réseau pour partager le salon par QR code.</p>}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Catégories</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {categories.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Aucune catégorie n’a été configurée pour ce salon.</p>
-          ) : (
+          </CardContent>
+        )}
+        {view === 'lobby' && (
+          <CardContent className="pt-4">
+            <p className="mb-2 text-sm text-muted-foreground">Catégories</p>
             <ul className="flex flex-wrap gap-2">
               {categories.map((category) => (
                 <li key={category.id}><Badge variant="secondary">{displayCategoryLabel(category.label)}</Badge></li>
               ))}
             </ul>
-          )}
-        </CardContent>
+          </CardContent>
+        )}
       </Card>
 
-      {room.status === 'CREATION' && isHost && (
-        <Card><CardHeader><CardTitle>Préparer la partie</CardTitle>
-          <CardDescription>Au moins deux joueurs sont nécessaires. Les inscriptions fermeront à cette étape.</CardDescription></CardHeader>
-          <CardFooter><Button onClick={() => void handleStage('prepare')} disabled={participants.length < 2 || actionLoading !== null}>Préparer la partie</Button></CardFooter>
-        </Card>
+      {view === 'lobby' && (
+        isHost
+          ? <Card><CardHeader><CardTitle>Préparer la partie</CardTitle>
+            <CardDescription>Au moins deux joueurs sont nécessaires. Les inscriptions fermeront à cette étape.</CardDescription></CardHeader>
+            <CardFooter><Button onClick={() => void handleStage('prepare')} disabled={participants.length < 2 || actionLoading !== null}>Préparer la partie</Button></CardFooter>
+          </Card>
+          : <p className="text-sm text-muted-foreground">En attente de l’hôte pour préparer la partie…</p>
       )}
-      {room.status === 'SUBMISSION' && (
+
+      {view === 'prepare' && (
         <>
           <TrackPreparation roomId={roomId} categories={categories} submissions={roomData.submissions}
             onSaved={() => setRefreshVersion((version) => version + 1)} />
-          {isHost && <Card><CardHeader><CardTitle>Lancer la partie</CardTitle>
-            <CardDescription>Chaque joueur doit avoir enregistré un morceau pour chaque catégorie.</CardDescription></CardHeader>
-            <CardFooter><Button onClick={() => void handleStage('start')} disabled={!allReady || actionLoading !== null}>Lancer la partie</Button></CardFooter>
-          </Card>}
+          <Card>
+            <CardHeader>
+              <CardTitle>{myReady ? 'Vous êtes prêt(e)' : 'Prêt à jouer ?'}</CardTitle>
+              <CardDescription>
+                {myProgress < categories.length
+                  ? `Renseignez toutes les catégories (${myProgress}/${categories.length}) pour vous déclarer prêt(e).`
+                  : 'Modifier un morceau vous remettra en attente.'}
+              </CardDescription>
+            </CardHeader>
+            <CardFooter className="gap-3">
+              <Button variant={myReady ? 'outline' : 'default'} onClick={() => void handleReady(!myReady)}
+                disabled={(!myReady && myProgress < categories.length) || actionLoading !== null}>
+                {myReady ? 'Je ne suis plus prêt(e)' : 'Je suis prêt(e)'}
+              </Button>
+              {isHost && (
+                <Button onClick={() => void handleStage('start')} disabled={!allReady || actionLoading !== null}>
+                  Lancer la partie
+                </Button>
+              )}
+            </CardFooter>
+          </Card>
         </>
       )}
-      {room.status === 'PLAYING' && <Card><CardHeader><CardTitle>Partie lancée</CardTitle>
-        <CardDescription>Les manches seront disponibles prochainement.</CardDescription></CardHeader></Card>}
 
-      {isHost && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Actions de l’hôte</CardTitle>
-            <CardDescription>Gérez le nom et les participants de votre salon.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="room-name">Renommer le salon</Label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Input
-                  id="room-name"
-                  type="text"
-                  value={editingName}
-                  onChange={(e) => setEditingName(e.target.value)}
-                  placeholder="Nouveau nom du salon"
-                />
-                <Button
-                  onClick={handleUpdateRoomName}
-                  disabled={actionLoading === 'rename' || !editingName.trim()}
-                  className="shrink-0"
-                >
-                  {actionLoading === 'rename' ? (
-                    <LoaderCircle aria-hidden="true" className="animate-spin" />
-                  ) : (
-                    <Pencil aria-hidden="true" />
-                  )}
-                  {actionLoading === 'rename' ? 'Enregistrement…' : 'Renommer'}
-                </Button>
-              </div>
-            </div>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteRoom}
-              disabled={actionLoading === 'delete'}
-            >
-              {actionLoading === 'delete' ? (
-                <LoaderCircle aria-hidden="true" className="animate-spin" />
-              ) : (
-                <Trash2 aria-hidden="true" />
-              )}
-              {actionLoading === 'delete' ? 'Suppression…' : 'Supprimer le salon'}
-            </Button>
-          </CardContent>
-        </Card>
+      {participantList}
+      {hostAdmin}
+      {resumeButton && (
+        <div className="space-y-1">
+          {resumeButton}
+          <p className="text-xs text-muted-foreground">
+            Ouvrez ce lien sur n’importe quel appareil pour retrouver votre place si vous êtes déconnecté(e).
+          </p>
+        </div>
       )}
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-3">
-            <div className="space-y-1">
-              <CardTitle>Participants</CardTitle>
-              <CardDescription>{participants.length} sur {playerLimit} joueurs</CardDescription>
-            </div>
-            <Badge variant="outline" className="gap-1.5">
-              <RefreshCw aria-hidden="true" className={refreshing ? 'size-3 animate-spin' : 'size-3'} />
-              {refreshing ? 'Actualisation' : 'En direct'}
-            </Badge>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {participants.length === 0 ? (
-            <p className="rounded-xl bg-muted/50 px-4 py-6 text-center text-sm text-muted-foreground">
-              Aucun participant pour le moment. Partagez le code pour démarrer.
-            </p>
-          ) : (
-            <ul className="divide-y divide-border">
-              {participants.map((participant) => (
-                <li
-                  key={participant.id}
-                  className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex size-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground">
-                      {participant.userName.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className="font-medium">{participant.userName}</span>
-                    {participant.isHost && <Badge variant="secondary">Hôte</Badge>}
-                    {room.status === 'SUBMISSION' && <span className="text-sm text-muted-foreground">
-                      {roomData.progress.find((p) => p.participantId === participant.id)?.completed ?? 0}/{categories.length}
-                    </span>}
-                  </div>
-                  {isHost && !participant.isHost && (room.status === 'CREATION' || room.status === 'SUBMISSION') && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleRemoveParticipant(participant.id, participant.userName)}
-                      disabled={actionLoading === `remove_${participant.id}`}
-                    >
-                      {actionLoading === `remove_${participant.id}` ? (
-                        <LoaderCircle aria-hidden="true" className="animate-spin" />
-                      ) : (
-                        <Trash2 aria-hidden="true" />
-                      )}
-                      {actionLoading === `remove_${participant.id}` ? 'Retrait…' : 'Retirer'}
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-        <CardFooter className="border-t flex-col items-start gap-1">
-          <p className="text-sm font-medium">Code à partager</p>
-          <p className="font-mono text-lg font-semibold tracking-widest text-primary">{room.code}</p>
-          {shareUrl && <p className="break-all text-xs text-muted-foreground">{shareUrl}</p>}
-        </CardFooter>
-      </Card>
     </div>
   );
 }

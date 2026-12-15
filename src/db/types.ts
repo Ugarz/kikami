@@ -31,3 +31,8 @@ export const LABEL_MAX_LENGTH = 50;
 
 // Longueur maximale pour les URLs
 export const URL_MAX_LENGTH = 512;
+
+// Durée d'un tour (secondes)
+export const TIME_LIMIT_MIN = 30;
+export const TIME_LIMIT_DEFAULT = 120;
+export const TIME_LIMIT_MAX = 300;

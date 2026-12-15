@@ -1,5 +1,6 @@
 import type { APIContext } from 'astro';
 import { and, eq, inArray } from 'drizzle-orm';
+import { shuffle } from '../../../../utils/game';
 import { categories, db, roomParticipants, rooms, trackSubmissions } from '../../../../db';
 import { getIdentity } from '../../../../utils/identity';
 
@@ -26,6 +27,9 @@ export async function POST(context: APIContext): Promise<Response> {
       if (participants.length < 2) return Response.json({ error: 'At least two players are required' }, { status: 409 });
 
       if (action === 'start') {
+        const pending = await tx.select({ id: roomParticipants.id, isReady: roomParticipants.isReady })
+          .from(roomParticipants).where(eq(roomParticipants.roomId, roomId));
+        if (!pending.every((p) => p.isReady)) return Response.json({ error: 'All players must be ready' }, { status: 409 });
         const roomCategories = await tx.select({ id: categories.id }).from(categories).where(eq(categories.roomId, roomId));
         if (!roomCategories.length) return Response.json({ error: 'All players must complete every category' }, { status: 409 });
         const selections = await tx.select({
@@ -35,8 +39,14 @@ export async function POST(context: APIContext): Promise<Response> {
         if (!participants.every((p) => roomCategories.every((category) => completed.has(`${p.id}:${category.id}`)))) {
           return Response.json({ error: 'All players must complete every category' }, { status: 409 });
         }
+        const order = shuffle((await tx.select({ id: trackSubmissions.id }).from(trackSubmissions)
+          .where(inArray(trackSubmissions.participantId, participants.map((p) => p.id)))).map((s) => s.id));
+        await tx.update(rooms).set({
+          status: 'PLAYING', currentRound: 0, roundStartedAt: Date.now(), roundOrder: JSON.stringify(order),
+        }).where(eq(rooms.id, roomId));
+        return Response.json({ success: true });
       }
-      await tx.update(rooms).set({ status: action === 'prepare' ? 'SUBMISSION' : 'PLAYING' }).where(eq(rooms.id, roomId));
+      await tx.update(rooms).set({ status: 'SUBMISSION' }).where(eq(rooms.id, roomId));
       return Response.json({ success: true });
     });
   } catch (error) {
