@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { db, roomParticipants } from '../../../../db';
 import { advanceRound } from '../../../../utils/game';
 import { getIdentity } from '../../../../utils/identity';
-import { notifyGame } from '../../../../utils/gameEvents';
+import { notifyGame, notifyRoom } from '../../../../utils/gameEvents';
 
 export const prerender = false;
 
@@ -20,7 +20,10 @@ export async function POST(context: APIContext): Promise<Response> {
         ? Response.json({ success: true })
         : Response.json({ error: 'Invalid room stage' }, { status: 409 });
     });
-    if (response.ok) notifyGame(roomId);
+    if (response.ok) {
+      notifyGame(roomId);
+      notifyRoom(roomId);
+    }
     return response;
   } catch (error) {
     console.error('Error advancing round:', error);

@@ -4,6 +4,7 @@ import { categories, db, rooms, roomParticipants, trackSubmissions } from '../..
 import { validateName } from '../../../db/validators';
 import { getIdentity } from '../../../utils/identity';
 import { MAX_PREVIEW_SECONDS } from '../../../utils/media';
+import { notifyGame, notifyRoom } from '../../../utils/gameEvents';
 
 export const prerender = false;
 
@@ -66,13 +67,18 @@ export async function DELETE(context: APIContext): Promise<Response> {
   try {
     const roomId = context.params.id ?? '';
     const clientId = await getIdentity(context);
-    return await db.transaction(async (tx) => {
+    const response = await db.transaction(async (tx) => {
       const [host] = clientId ? await tx.select({ id: roomParticipants.id }).from(roomParticipants)
         .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId), eq(roomParticipants.isHost, true))) : [];
       if (!host) return Response.json({ error: 'Host access required' }, { status: 403 });
       await tx.delete(rooms).where(eq(rooms.id, roomId));
       return Response.json({ success: true });
     });
+    if (response.ok) {
+      notifyRoom(roomId);
+      notifyGame(roomId);
+    }
+    return response;
   } catch (error) {
     console.error('Error deleting room:', error);
     return Response.json({ error: 'Failed to delete room' }, { status: 500 });
@@ -87,13 +93,15 @@ export async function PATCH(context: APIContext): Promise<Response> {
     if (!validateName(name).valid) return Response.json({ error: 'Room name is required' }, { status: 400 });
     const roomId = context.params.id ?? '';
     const clientId = await getIdentity(context);
-    return await db.transaction(async (tx) => {
+    const response = await db.transaction(async (tx) => {
       const [host] = clientId ? await tx.select({ id: roomParticipants.id }).from(roomParticipants)
         .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId), eq(roomParticipants.isHost, true))) : [];
       if (!host) return Response.json({ error: 'Host access required' }, { status: 403 });
       const [room] = await tx.update(rooms).set({ name }).where(eq(rooms.id, roomId)).returning();
       return Response.json({ success: true, room: { id: room.id, name: room.name } });
     });
+    if (response.ok) notifyRoom(roomId);
+    return response;
   } catch (error) {
     if (error instanceof SyntaxError) return Response.json({ error: 'Invalid request body' }, { status: 400 });
     console.error('Error updating room:', error);

@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db, roomParticipants, rooms } from '../db';
 import { validateName } from '../db/validators';
 import { getIdentity } from './identity';
+import { notifyRoom } from './gameEvents';
 
 export async function joinRoom(context: APIContext, roomId?: string): Promise<Response> {
   let input: unknown;
@@ -25,7 +26,8 @@ export async function joinRoom(context: APIContext, roomId?: string): Promise<Re
   try {
     const clientId = await getIdentity(context, true);
     if (!clientId) throw new Error('Failed to establish identity');
-    return await db.transaction(async (tx) => {
+    let joinedRoomId: string | undefined;
+    const response = await db.transaction(async (tx) => {
       const [room] = await tx.select().from(rooms)
         .where(roomId ? eq(rooms.id, roomId) : eq(rooms.code, code));
       if (!room) return Response.json({ error: 'Room not found' }, { status: 404 });
@@ -51,11 +53,14 @@ export async function joinRoom(context: APIContext, roomId?: string): Promise<Re
       const [participant] = await tx.insert(roomParticipants).values({
         roomId: room.id, clientId, userId: crypto.randomUUID(), userName, isHost: false,
       }).returning();
+      joinedRoomId = room.id;
       return Response.json({
         success: true, room: { id: room.id, code: room.code, url: `/room/${room.code}` },
         participantId: participant.id, userName: participant.userName, isHost: false,
       });
     });
+    if (response.ok && joinedRoomId) notifyRoom(joinedRoomId);
+    return response;
   } catch (error) {
     console.error('Error joining room:', error);
     return Response.json({ error: 'Failed to join room' }, { status: 500 });

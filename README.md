@@ -79,6 +79,14 @@ must be selected again; existing in-progress rounds remain playable but may
 have no preview. Each round asks for the title, artist, category and submitting
 player, then reveals the solution and scores.
 
+Room and game updates use server-sent events. Run a single Node.js process:
+notifications are held in memory and are not shared across instances. Proxies
+must allow long-lived streaming responses without buffering. If the room stream
+disconnects, the browser reconnects and periodically refreshes until it returns.
+Unsaved music searches and selections are kept in the current tab's session
+storage across reloads, not across tab closure or devices. Saved selections
+remain on the server. Browsers that block session storage cannot restore drafts.
+
 Apply new migrations to an existing compatible database with
 `pnpm drizzle-kit migrate` before starting the updated application. Back up
 important data first. The application does not apply migrations automatically.

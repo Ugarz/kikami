@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { shuffle } from '../../../../utils/game';
 import { categories, db, roomParticipants, rooms, trackSubmissions } from '../../../../db';
 import { getIdentity } from '../../../../utils/identity';
-import { notifyGame } from '../../../../utils/gameEvents';
+import { notifyGame, notifyRoom } from '../../../../utils/gameEvents';
 
 export const prerender = false;
 
@@ -52,7 +52,10 @@ export async function POST(context: APIContext): Promise<Response> {
       await tx.update(rooms).set({ status: 'SUBMISSION' }).where(eq(rooms.id, roomId));
       return Response.json({ success: true });
     });
-    if (response.ok && action === 'start') notifyGame(roomId);
+    if (response.ok) {
+      notifyRoom(roomId);
+      if (action === 'start') notifyGame(roomId);
+    }
     return response;
   } catch (error) {
     if (error instanceof SyntaxError) return Response.json({ error: 'Invalid request body' }, { status: 400 });

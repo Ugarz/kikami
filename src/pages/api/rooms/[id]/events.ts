@@ -18,10 +18,12 @@ export async function GET(context: APIContext): Promise<Response> {
       let pending = false;
       let previous = '';
       let unsubscribe = () => {};
+      let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
       const cleanup = (close = true) => {
         if (closed) return;
         closed = true;
-        clearInterval(timer);
+        clearInterval(heartbeat);
+        clearTimeout(deadlineTimer);
         unsubscribe();
         context.request.signal.removeEventListener('abort', onAbort);
         if (close) controller.close();
@@ -30,6 +32,12 @@ export async function GET(context: APIContext): Promise<Response> {
       stop = () => cleanup(false);
       const send = (data: unknown) => {
         if (closed) return;
+        clearTimeout(deadlineTimer);
+        if (typeof data === 'object' && data !== null && 'phase' in data
+          && data.phase === 'answering' && 'remainingMs' in data
+          && typeof data.remainingMs === 'number') {
+          deadlineTimer = setTimeout(() => void refresh(), Math.max(0, data.remainingMs) + 50);
+        }
         const comparison = typeof data === 'object' && data !== null
           ? JSON.stringify({ ...data, remainingMs: undefined }) : JSON.stringify(data);
         if (comparison === previous) return;
@@ -57,7 +65,9 @@ export async function GET(context: APIContext): Promise<Response> {
           if (pending && !closed) { pending = false; void refresh(); }
         }
       };
-      const timer = setInterval(() => void refresh(), 1000);
+      const heartbeat = setInterval(() => {
+        if (!closed) controller.enqueue(encoder.encode(': heartbeat\n\n'));
+      }, 15000);
       unsubscribe = subscribeToGame(roomId, () => void refresh());
       if (context.request.signal.aborted) { cleanup(); return; }
       context.request.signal.addEventListener('abort', onAbort, { once: true });

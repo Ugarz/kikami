@@ -1,5 +1,6 @@
 {
-  "name": "frontend",
+  "name": "kikami",
+  "description": "Guess your friends music tastes, see your friends choices",
   "type": "module",
   "version": "0.0.1",
   "engines": {
