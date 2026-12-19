@@ -2,6 +2,7 @@ import type { APIContext } from 'astro';
 import { and, eq } from 'drizzle-orm';
 import { categories, db, roomParticipants, rooms, trackSubmissions } from '../../../../db';
 import { getIdentity } from '../../../../utils/identity';
+import { notifyRoom } from '../../../../utils/gameEvents';
 
 export const prerender = false;
 
@@ -12,7 +13,7 @@ export async function POST(context: APIContext): Promise<Response> {
     if (typeof ready !== 'boolean') return Response.json({ error: 'Invalid request body' }, { status: 400 });
     const roomId = context.params.id ?? '';
     const clientId = await getIdentity(context);
-    return await db.transaction(async (tx) => {
+    const response = await db.transaction(async (tx) => {
       const [me] = clientId ? await tx.select({ id: roomParticipants.id }).from(roomParticipants)
         .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId))) : [];
       if (!me) return Response.json({ error: 'Participant access required' }, { status: 403 });
@@ -31,6 +32,8 @@ export async function POST(context: APIContext): Promise<Response> {
       await tx.update(roomParticipants).set({ isReady: ready }).where(eq(roomParticipants.id, me.id));
       return Response.json({ success: true });
     });
+    if (response.ok) notifyRoom(roomId);
+    return response;
   } catch (error) {
     if (error instanceof SyntaxError) return Response.json({ error: 'Invalid request body' }, { status: 400 });
     console.error('Error updating readiness:', error);

@@ -1,27 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@components/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@components/components/ui/card';
 import { Input } from '@components/components/ui/input';
 import { Label } from '@components/components/ui/label';
 import type { MediaTrack } from '../../utils/media';
 import { getRoomApiMessage } from './roomApiMessages';
+import { readDraft, removeDraft, writeDraft, type CategoryDraft } from './preparationDrafts';
 
 type Selection = {
   categoryId: string; title: string; artist: string; provider: 'itunes' | null;
   providerTrackId: string | null; artworkUrl: string | null;
 };
 
-type CategoryState = {
-  query: string; results: MediaTrack[]; track: MediaTrack | null; searched: boolean;
-};
-
-export default function TrackPreparation({ roomId, categories, submissions, onSaved }: {
+export default function TrackPreparation({ roomId, participantId, categories, submissions, onSaved }: {
   roomId: string;
+  participantId: string;
   categories: { id: string; label: string }[];
   submissions: Selection[];
   onSaved: () => void;
 }) {
-  const [values, setValues] = useState<Record<string, CategoryState>>(() =>
+  const [values, setValues] = useState<Record<string, CategoryDraft>>(() =>
     Object.fromEntries(categories.map((category) => {
       const saved = submissions.find((submission) => submission.categoryId === category.id);
       const track: MediaTrack | null = saved?.provider === 'itunes' && saved.providerTrackId
@@ -34,9 +32,35 @@ export default function TrackPreparation({ roomId, categories, submissions, onSa
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [storageError, setStorageError] = useState(false);
+  const valuesRef = useRef(values);
 
-  const update = (categoryId: string, changes: Partial<CategoryState>) =>
-    setValues((current) => ({ ...current, [categoryId]: { ...current[categoryId], ...changes } }));
+  useEffect(() => {
+    try {
+      const restored = { ...valuesRef.current };
+      for (const categoryId of Object.keys(restored)) {
+        const draft = readDraft(sessionStorage, roomId, participantId, categoryId);
+        if (draft) restored[categoryId] = draft;
+      }
+      valuesRef.current = restored;
+      setValues(restored);
+    } catch (error) {
+      console.error('Unable to restore preparation drafts:', error);
+      setStorageError(true);
+    }
+  }, [roomId, participantId]);
+
+  const update = (categoryId: string, changes: Partial<CategoryDraft>) => {
+    const next = { ...valuesRef.current, [categoryId]: { ...valuesRef.current[categoryId], ...changes } };
+    valuesRef.current = next;
+    setValues(next);
+    try {
+      writeDraft(sessionStorage, roomId, participantId, categoryId, next[categoryId]);
+    } catch (error) {
+      console.error('Unable to save preparation draft:', error);
+      setStorageError(true);
+    }
+  };
 
   const search = async (categoryId: string) => {
     setBusy(categoryId);
@@ -69,7 +93,15 @@ export default function TrackPreparation({ roomId, categories, submissions, onSa
       });
       const data: { error?: string } = await response.json();
       if (!response.ok) throw new Error(getRoomApiMessage(data.error, 'Impossible d’enregistrer ce morceau.'));
-      setSaved(categoryId);
+      if (valuesRef.current[categoryId] === value) {
+        try {
+          removeDraft(sessionStorage, roomId, participantId, categoryId);
+        } catch (error) {
+          console.error('Unable to clear preparation draft:', error);
+          setStorageError(true);
+        }
+        setSaved(categoryId);
+      }
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible d’enregistrer ce morceau.');
@@ -85,6 +117,7 @@ export default function TrackPreparation({ roomId, categories, submissions, onSa
         <CardDescription>Choisissez un morceau par catégorie. Vos choix restent secrets, même pour l’hôte.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
+        {storageError && <p role="alert" className="text-sm text-destructive">Les brouillons ne peuvent pas être conservés dans cet onglet.</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {categories.map((category) => {
           const value = values[category.id];

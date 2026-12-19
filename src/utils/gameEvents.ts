@@ -13,3 +13,19 @@ export function subscribeToGame(roomId: string, listener: () => void): () => voi
 export function notifyGame(roomId: string): void {
   for (const listener of listeners.get(roomId) ?? []) listener();
 }
+
+const roomListeners = new Map<string, Set<() => void>>();
+
+export function subscribeToRoom(roomId: string, listener: () => void): () => void {
+  const subscribers = roomListeners.get(roomId) ?? new Set();
+  subscribers.add(listener);
+  roomListeners.set(roomId, subscribers);
+  return () => {
+    subscribers.delete(listener);
+    if (!subscribers.size) roomListeners.delete(roomId);
+  };
+}
+
+export function notifyRoom(roomId: string): void {
+  for (const listener of roomListeners.get(roomId) ?? []) listener();
+}

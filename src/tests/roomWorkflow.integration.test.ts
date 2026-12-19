@@ -60,6 +60,124 @@ class GameEvents {
   }
 }
 
+class RoomEvents {
+  private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
+  private readonly decoder = new TextDecoder();
+  private buffer = '';
+
+  constructor(response: Response) {
+    assert.ok(response.body);
+    this.reader = response.body.getReader();
+  }
+
+  async next(): Promise<string> {
+    while (true) {
+      const end = this.buffer.indexOf('\n\n');
+      if (end < 0) {
+        const result = await this.reader.read();
+        assert.equal(result.done, false, 'Room stream ended unexpectedly');
+        this.buffer += this.decoder.decode(result.value, { stream: true });
+        continue;
+      }
+      const event = this.buffer.slice(0, end);
+      this.buffer = this.buffer.slice(end + 2);
+      const name = event.split('\n').find((line) => line.startsWith('event: '));
+      if (name) {
+        assert.match(event, /data: \{\}/);
+        return name.slice(7);
+      }
+    }
+  }
+
+  async close() { await this.reader.cancel(); }
+}
+
+test('room events synchronize mutations, reconnect, removal and deletion without exposing selections', { skip: !baseUrl }, async () => {
+  const host = new Browser();
+  const player = new Browser();
+  const outsider = new Browser();
+  const created = await host.request('/api/createRoom', 'POST', {
+    name: 'Events', userName: 'host', maxPlayers: 4, categories: [{ label: 'Category' }],
+  });
+  assert.equal(created.status, 201);
+  const room = (await created.json()).room as { id: string; code: string };
+  const root = `/api/rooms/${room.id}`;
+  let hostEvents: RoomEvents | undefined;
+  let playerEvents: RoomEvents | undefined;
+  try {
+    assert.equal((await outsider.request(`${root}/room-events`)).status, 403);
+    hostEvents = new RoomEvents(await host.request(`${root}/room-events`));
+    assert.equal(await hostEvents.next(), 'room');
+    assert.equal((await player.request('/api/joinRoom', 'POST', { roomCode: room.code, userName: 'player' })).status, 200);
+    assert.equal(await hostEvents.next(), 'room');
+    playerEvents = new RoomEvents(await player.request(`${root}/room-events`));
+    assert.equal(await playerEvents.next(), 'room');
+    assert.equal((await host.request(root, 'PATCH', { name: 'Renamed' })).status, 200);
+    assert.equal(await hostEvents.next(), 'room');
+    assert.equal(await playerEvents.next(), 'room');
+    assert.equal((await host.request(`${root}/stage`, 'POST', { action: 'prepare' })).status, 200);
+    assert.equal(await hostEvents.next(), 'room');
+    assert.equal(await playerEvents.next(), 'room');
+    const state = await (await player.request(root)).json();
+    assert.equal((await player.request(`${root}/submissions`, 'PUT', {
+      categoryId: state.categories[0].id, provider: 'itunes', providerTrackId: '102',
+    })).status, 200);
+    assert.equal(await hostEvents.next(), 'room');
+    assert.equal(await playerEvents.next(), 'room');
+    assert.equal(JSON.stringify(await (await host.request(root)).json()).includes('Player secret'), false);
+    assert.equal((await player.request(`${root}/ready`, 'POST', { ready: true })).status, 200);
+    assert.equal(await hostEvents.next(), 'room');
+    assert.equal(await playerEvents.next(), 'room');
+    await hostEvents.close();
+    hostEvents = new RoomEvents(await host.request(`${root}/room-events`));
+    assert.equal(await hostEvents.next(), 'room');
+    assert.equal((await host.request(`${root}/participants/${state.current.id}`, 'DELETE')).status, 200);
+    assert.equal(await hostEvents.next(), 'room');
+    assert.equal(await playerEvents.next(), 'removed');
+    assert.equal((await player.request(`${root}/room-events`)).status, 403);
+    assert.equal((await host.request(root, 'DELETE')).status, 200);
+    assert.equal(await hostEvents.next(), 'deleted');
+  } finally {
+    await hostEvents?.close();
+    await playerEvents?.close();
+    await host.request(root, 'DELETE');
+  }
+});
+
+test('game stream reveals a round at its deadline without player activity', { skip: !baseUrl, timeout: 40000 }, async () => {
+  const host = new Browser();
+  const player = new Browser();
+  const created = await host.request('/api/createRoom', 'POST', {
+    name: 'Deadline', userName: 'host', maxPlayers: 2, timeLimit: 30, categories: [{ label: 'Category' }],
+  });
+  assert.equal(created.status, 201);
+  const room = (await created.json()).room as { id: string; code: string };
+  const root = `/api/rooms/${room.id}`;
+  let events: GameEvents | undefined;
+  try {
+    assert.equal((await player.request('/api/joinRoom', 'POST', { roomCode: room.code, userName: 'player' })).status, 200);
+    assert.equal((await host.request(`${root}/stage`, 'POST', { action: 'prepare' })).status, 200);
+    const state = await (await host.request(root)).json();
+    for (const browser of [host, player]) {
+      assert.equal((await browser.request(`${root}/submissions`, 'PUT', {
+        categoryId: state.categories[0].id, provider: 'itunes', providerTrackId: '101',
+      })).status, 200);
+      assert.equal((await browser.request(`${root}/ready`, 'POST', { ready: true })).status, 200);
+    }
+    assert.equal((await host.request(`${root}/stage`, 'POST', { action: 'start' })).status, 200);
+    events = new GameEvents(await player.request(`${root}/events`));
+    const first = await events.next();
+    assert.equal(first.phase, 'answering');
+    const start = Date.now();
+    const reveal = await events.next();
+    assert.equal(reveal.phase, 'reveal');
+    assert.ok(Date.now() - start >= 25000);
+  } finally {
+    await events?.close();
+    await host.request(root, 'DELETE');
+  }
+});
+
 test('anonymous room recovery, private preparation and launch', { skip: !baseUrl }, async () => {
   const host = new Browser();
   const player = new Browser();
@@ -176,7 +294,10 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
     })).status, 200);
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
     assert.equal((await player.request(`${roomApi}/ready`, 'POST', { ready: true })).status, 200);
+    const roomEvents = new RoomEvents(await host.request(`${roomApi}/room-events`));
+    assert.equal(await roomEvents.next(), 'room');
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 200);
+    assert.equal(await roomEvents.next(), 'room');
     assert.equal((await host.request(`${roomApi}/stage`, 'POST', { action: 'start' })).status, 409);
     assert.equal((await player.request(`${roomApi}/submissions`, 'PUT', {
       categoryId: categoryIds[0], provider: 'itunes', providerTrackId: '101',
@@ -245,11 +366,13 @@ test('anonymous room recovery, private preparation and launch', { skip: !baseUrl
       assert.ok(reveal.results[0].points <= 4);
       assert.equal((await host.request(`${roomApi}/leaderboard`)).status, 409);
       assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 200);
+      assert.equal(await roomEvents.next(), 'room');
       if (turn === 1) {
         assert.equal((await host.request(`/api/media/preview?roomId=${room.id}&round=1`)).status, 409);
       }
     }
     await events.close();
+    await roomEvents.close();
     assert.equal((await host.request(`${roomApi}/next`, 'POST', {})).status, 409);
     response = await player.request(`${roomApi}/leaderboard`);
     assert.equal(response.status, 200);

@@ -1,11 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ArrowRight,
   CircleAlert,
   LoaderCircle,
   Copy,
   Pencil,
-  RefreshCw,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
@@ -30,6 +29,7 @@ import TrackPreparation from './TrackPreparation';
 import GameBoard from './GameBoard';
 import Leaderboard from './Leaderboard';
 import Report from './Report';
+import { clearDrafts } from './preparationDrafts';
 
 interface Room {
   id: string;
@@ -75,30 +75,38 @@ const pathForView = (code: string, view: RoomView) => (view === 'lobby' ? `/room
 export default function RoomManager({ roomId, invitationOrigin, view }: { roomId: string; invitationOrigin: string | null; view: RoomView }) {
   const [roomData, setRoomData] = useState<RoomData | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingName, setEditingName] = useState<string>('');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [kicked, setKicked] = useState<boolean>(false);
-  const [refreshVersion, setRefreshVersion] = useState(0);
   const [resumeCopied, setResumeCopied] = useState(false);
+  const refreshRoom = useRef<() => void>(() => {});
   const isHost = Boolean(roomData?.current?.isHost);
-  const handleGameFinished = useCallback(() => setRefreshVersion((version) => version + 1), []);
+  const handleGameFinished = useCallback(() => refreshRoom.current(), []);
 
-  // Récupérer les données de la room
   useEffect(() => {
     const controller = new AbortController();
     let fetching = false;
+    let pending = false;
+    let participantId: string | undefined;
+    let fallback: ReturnType<typeof setInterval> | undefined;
+    const clearPreparation = () => {
+      if (!participantId) return;
+      try {
+        clearDrafts(sessionStorage, roomId, participantId);
+      } catch (error) {
+        console.error('Unable to clear preparation drafts:', error);
+      }
+    };
     const fetchRoomData = async () => {
-      if (fetching) return;
+      if (fetching) { pending = true; return; }
       fetching = true;
       try {
-        setRefreshing(true);
         const response = await fetch(`/api/rooms/${roomId}`, { signal: controller.signal });
-        
         if (!response.ok) {
-          // Si la room n'existe plus (supprimée), rediriger
           if (response.status === 404) {
+            clearPreparation();
             window.location.href = '/';
             return;
           }
@@ -108,10 +116,13 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
 
         const data: RoomData = await response.json();
         if (!data.current) {
+          clearPreparation();
           setKicked(true);
           setRoomData(null);
           return;
         }
+        participantId = data.current.id;
+        if (data.room.status !== 'SUBMISSION') clearPreparation();
         const target = viewForStatus(data.room.status);
         if (target !== view) {
           window.location.replace(pathForView(data.room.code, target));
@@ -127,21 +138,45 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
         fetching = false;
         if (!controller.signal.aborted) {
           setInitialLoading(false);
-          setRefreshing(false);
+          if (pending) { pending = false; void fetchRoomData(); }
         }
       }
     };
 
-    // Chargement initial
+    refreshRoom.current = () => void fetchRoomData();
     void fetchRoomData();
-    
-    // Rafraîchir toutes les 5 secondes pour voir les nouveaux participants (sans affichage de chargement)
-    const interval = setInterval(() => void fetchRoomData(), view === 'play' ? 4000 : 3000);
+    const source = new EventSource(`/api/rooms/${roomId}/room-events`);
+    source.addEventListener('open', () => {
+      setConnected(true);
+      clearInterval(fallback);
+      fallback = undefined;
+    });
+    source.addEventListener('room', () => void fetchRoomData());
+    source.addEventListener('removed', () => {
+      source.close();
+      clearPreparation();
+      setConnected(false);
+      setKicked(true);
+      setRoomData(null);
+    });
+    source.addEventListener('deleted', () => {
+      source.close();
+      clearPreparation();
+      window.location.href = '/';
+    });
+    const disconnected = () => {
+      setConnected(false);
+      fallback ??= setInterval(() => void fetchRoomData(), 10000);
+    };
+    source.addEventListener('error', disconnected);
+    source.addEventListener('unavailable', disconnected);
     return () => {
       controller.abort();
-      clearInterval(interval);
+      source.close();
+      clearInterval(fallback);
+      refreshRoom.current = () => {};
     };
-  }, [roomId, refreshVersion, view]);
+  }, [roomId, view]);
 
   const handleReady = async (ready: boolean) => {
     try {
@@ -152,7 +187,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
       });
       const data = await response.json();
       if (!response.ok) throw new Error(getRoomApiMessage(data.error, 'Impossible de mettre à jour votre statut.'));
-      setRefreshVersion((version) => version + 1);
+      refreshRoom.current();
     } catch (err) {
       setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de mettre à jour votre statut.'));
     } finally {
@@ -182,7 +217,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
       });
       const data = await response.json();
       if (!response.ok) throw new Error(getRoomApiMessage(data.error, 'Impossible de changer l’étape.'));
-      setRefreshVersion((version) => version + 1);
+      refreshRoom.current();
     } catch (err) {
       setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de changer l’étape.'));
     } finally {
@@ -209,6 +244,13 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
         throw new Error(getRoomApiMessage(data.error, 'Impossible de supprimer le salon.'));
       }
 
+      if (roomData.current) {
+        try {
+          clearDrafts(sessionStorage, roomId, roomData.current.id);
+        } catch (error) {
+          console.error('Unable to clear preparation drafts:', error);
+        }
+      }
       // Rediriger vers la page d'accueil
       window.location.href = '/';
     } catch (err) {
@@ -237,10 +279,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
         throw new Error(getRoomApiMessage(data.error, 'Impossible de modifier le salon.'));
       }
 
-      setRoomData({
-        ...roomData,
-        room: { ...roomData.room, name: editingName.trim() },
-      });
+      refreshRoom.current();
       setEditingName('');
     } catch (err) {
       setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de modifier le salon.'));
@@ -271,13 +310,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
         throw new Error(getRoomApiMessage(data.error, 'Impossible de retirer ce participant.'));
       }
 
-      // Rafraîchir les données
-      const refreshResponse = await fetch(`/api/rooms/${roomId}`);
-      const refreshedData = await refreshResponse.json();
-      if (!refreshResponse.ok) {
-        throw new Error(getRoomApiMessage(refreshedData.error, 'Impossible de recharger le salon.'));
-      }
-      setRoomData(refreshedData);
+      refreshRoom.current();
     } catch (err) {
       setError(getRoomApiMessage(err instanceof Error ? err.message : null, 'Impossible de retirer ce participant.'));
     } finally {
@@ -402,8 +435,7 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
             <CardDescription>{participants.length} sur {playerLimit} joueurs</CardDescription>
           </div>
           <Badge variant="outline" className="gap-1.5">
-            <RefreshCw aria-hidden="true" className={refreshing ? 'size-3 animate-spin' : 'size-3'} />
-            {refreshing ? 'Actualisation' : 'En direct'}
+            {connected ? 'En direct' : 'Reconnexion…'}
           </Badge>
         </div>
       </CardHeader>
@@ -519,8 +551,8 @@ export default function RoomManager({ roomId, invitationOrigin, view }: { roomId
 
       {view === 'prepare' && (
         <>
-          <TrackPreparation roomId={roomId} categories={categories} submissions={roomData.submissions}
-            onSaved={() => setRefreshVersion((version) => version + 1)} />
+          {me && <TrackPreparation roomId={roomId} participantId={me.id} categories={categories} submissions={roomData.submissions}
+            onSaved={() => refreshRoom.current()} />}
           <Card>
             <CardHeader>
               <CardTitle>{myReady ? 'Vous êtes prêt(e)' : 'Prêt à jouer ?'}</CardTitle>

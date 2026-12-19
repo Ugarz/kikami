@@ -5,6 +5,7 @@ import { validateName } from '../../../../db/validators';
 import { getIdentity } from '../../../../utils/identity';
 import { MediaError, musicProvider } from '../../../../utils/itunes';
 import { MAX_PREVIEW_SECONDS } from '../../../../utils/media';
+import { notifyRoom } from '../../../../utils/gameEvents';
 
 export const prerender = false;
 
@@ -41,7 +42,7 @@ export async function PUT(context: APIContext): Promise<Response> {
       title: track.title, artist: track.artist, provider: track.provider, providerTrackId: track.id,
       artworkUrl: track.artworkUrl, previewSeconds: MAX_PREVIEW_SECONDS,
     };
-    return await db.transaction(async (tx) => {
+    const response = await db.transaction(async (tx) => {
       const [participant] = clientId ? await tx.select().from(roomParticipants)
         .where(and(eq(roomParticipants.roomId, roomId), eq(roomParticipants.clientId, clientId))) : [];
       if (!participant) return Response.json({ error: 'Participant access required' }, { status: 403 });
@@ -58,6 +59,8 @@ export async function PUT(context: APIContext): Promise<Response> {
       await tx.update(roomParticipants).set({ isReady: false }).where(eq(roomParticipants.id, participant.id));
       return Response.json({ success: true });
     });
+    if (response.ok) notifyRoom(roomId);
+    return response;
   } catch (error) {
     if (error instanceof SyntaxError) return Response.json({ error: 'Invalid request body' }, { status: 400 });
     console.error('Error saving submission:', error);
